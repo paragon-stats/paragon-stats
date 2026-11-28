@@ -44,6 +44,10 @@ jobs:
       # would have silently disabled the check entirely.
       - name: Check console output encoding
         run: dotnet run scripts/dev/check-encoding.cs
+      # The commit hook runs it on staged content, which a commit made without
+      # the hooks never passed through.
+      - name: Check the coverage exclusion lists agree
+        run: dotnet run scripts/dev/check-coverage-exclusions.cs
       - run: dotnet format --verify-no-changes --severity error --no-restore
       - run: dotnet build --no-restore
       # A notice, not a gate: the collector prefers an older runtime where the
