@@ -45,7 +45,7 @@ A blocker fails the element; a fix is corrected before merge; a note is recorded
 | 18 | Type is the chosen pair; emphasis follows importance, not uniform size | Compare with tokens | Fix | | x |
 | 19 | Spacing and size vary with importance and content; no padding standing in for content | Compare the largest and smallest screens | Fix | | x |
 | 20 | Motion only for a state change or to direct attention | List each animation and its reason | Fix | | x |
-| 21 | Copy is specific to the product; errors follow `error-output.md`; no filler headlines | Read every string | Fix | x | x |
+| 21 | Copy is specific to the product; errors follow the product's error-output rules; no filler headlines | Read every string | Fix | x | x |
 | 22 | No invented data, names, reviews or sample values in shipped UI or documents | Read; captures use real fixtures with names removed | Blocker | x | x |
 | 23 | Same element looks and behaves the same on every screen and in both products | Side-by-side captures | Fix | x | x |
 | 24 | The operator has looked at it and used it for the task | Recorded on the issue | Blocker | x | x |
