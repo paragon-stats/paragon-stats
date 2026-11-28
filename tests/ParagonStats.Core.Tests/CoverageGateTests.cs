@@ -22,6 +22,7 @@ public sealed class CoverageGateTests : IDisposable
     [InlineData("""{"summary":{"linecoverage":100,"coverablelines":1000}}""", true)]
     public void The_gate_passes_only_a_report_that_measured_full_line_coverage(string summary, bool passes)
     {
+        Assert.SkipUnless(PowerShellInstalled(), "pwsh (PowerShell 7) is not on the PATH, and the gate's script needs it");
         string[] workflow = File.ReadAllLines(Path.Join(DevScripts.RepositoryRoot, ".github", "workflows", "build.yml"));
         int step = Array.FindIndex(workflow, static line => string.Equals(line.Trim(), "- name: Coverage gate", StringComparison.Ordinal));
         string minimum = workflow.Skip(step).First(static line => line.TrimStart().StartsWith("MIN_COVERAGE:", StringComparison.Ordinal)).Split('\'')[1];
@@ -35,6 +36,11 @@ public sealed class CoverageGateTests : IDisposable
 
         Assert.True(passes == (exit == 0), string.Create(CultureInfo.InvariantCulture, $"exit {exit}: {output}{error}"));
     }
+
+    private static bool PowerShellInstalled() =>
+        (Environment.GetEnvironmentVariable("PATH") ?? string.Empty)
+            .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
+            .Any(static folder => File.Exists(Path.Join(folder, OperatingSystem.IsWindows() ? "pwsh.exe" : "pwsh")));
 
     /// <summary>The body of a step's <c>run: |</c> block, dedented.</summary>
     private static string RunBlock(string[] workflow, int step)
