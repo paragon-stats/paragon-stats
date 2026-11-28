@@ -79,6 +79,25 @@ public sealed class CliConfigTests : IDisposable
     }
 
     [Fact]
+    public void A_save_whose_temporary_file_cannot_be_removed_still_reports_failure_rather_than_throwing()
+    {
+        AppConfigStore store = new(ConfigPath);
+        Assert.True(store.TrySaveGameRoot(@"C:\Games\Previous"));
+
+        // Another process (a scanner, say) holds the temporary file open and
+        // refuses to let it be moved or deleted: the move fails, and so does the
+        // clean-up. The save must still answer false, so the run warns and goes on.
+        string temporary = string.Create(CultureInfo.InvariantCulture, $"{ConfigPath}.{Environment.ProcessId}.tmp");
+        File.WriteAllText(temporary, string.Empty);
+        using (new FileStream(temporary, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+        {
+            Assert.False(store.TrySaveGameRoot(@"C:\Games\Lost"));
+        }
+
+        Assert.Equal(@"C:\Games\Previous", store.LoadGameRoot());
+    }
+
+    [Fact]
     public void Resolve_accepts_game_root_or_accounts_shaped_dir_and_rejects_the_rest()
     {
         string game = GameRoot();

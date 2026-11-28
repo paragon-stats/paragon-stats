@@ -68,18 +68,34 @@ public sealed class AppConfigStore
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
-            File.WriteAllText(temporary, JsonSerializer.Serialize(new AppConfig { GameRoot = Path.GetFullPath(gameRoot) }, AppConfigContext.Default.AppConfig));
+            using (FileStream stream = new(temporary, FileMode.Create, FileAccess.Write, FileShare.Read))
+            {
+                JsonSerializer.Serialize(stream, new AppConfig { GameRoot = Path.GetFullPath(gameRoot) }, AppConfigContext.Default.AppConfig);
+
+                // On disk before the move, so a power loss cannot leave a renamed but empty file.
+                stream.Flush(flushToDisk: true);
+            }
+
             File.Move(temporary, _path, overwrite: true);
             return true;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            if (File.Exists(temporary))
-            {
-                File.Delete(temporary);
-            }
-
+            Discard(temporary);
             return false;
+        }
+    }
+
+    /// <summary>Removes a temporary file, tolerating one that another process holds: the save has already failed and says so.</summary>
+    private static void Discard(string path)
+    {
+        try
+        {
+            File.Delete(path);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // Left behind for the next save to overwrite; failing the run over it would lose the replay.
         }
     }
 }
