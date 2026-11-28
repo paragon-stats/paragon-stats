@@ -195,7 +195,7 @@ public static class CliRunner
         {
             foreach (string line in HelpText)
             {
-                output.WriteLine(line);
+                Say(output, line);
             }
 
             return 0;
@@ -203,7 +203,7 @@ public static class CliRunner
 
         if (Given(args, "--version"))
         {
-            output.WriteLine(Version);
+            Say(output, Version);
             return 0;
         }
 
@@ -250,7 +250,7 @@ public static class CliRunner
         bool fromConfig = saved is not null;
         while (accounts is null)
         {
-            output.WriteLine((root, fromConfig) switch
+            Say(output, (root, fromConfig) switch
             {
                 (null, _) => "First launch: enter the Homecoming install location (e.g. C:\\Games\\Homecoming):",
                 (_, true) => $"Saved game location has no chatlogs ({root}); enter the Homecoming install location:",
@@ -298,7 +298,7 @@ public static class CliRunner
 
     private static int Watch(string accountsDir, TextWriter output, CliEnvironment env)
     {
-        output.WriteLine($"watching {accountsDir} - Ctrl+C for the session summary");
+        Say(output, $"watching {accountsDir} - Ctrl+C for the session summary");
         SessionTracker tracker = new();
         using LogWatcher watcher = new(accountsDir, SessionTracker.IdleTimeout);
         LiveMonitor monitor = new(watcher, tracker, env.ClientRunning);
@@ -316,19 +316,19 @@ public static class CliRunner
             {
                 foreach (CharacterSession session in tracker.Open)
                 {
-                    output.WriteLine(SummaryFormatter.FormatLive(session));
+                    Say(output, SummaryFormatter.FormatLive(session));
                 }
 
                 if (tracker.Open.Count > 1)
                 {
-                    output.WriteLine(SummaryFormatter.FormatCombined(tracker.Open));
+                    Say(output, SummaryFormatter.FormatCombined(tracker.Open));
                 }
             }
 
             string? quiet = notice();
             if (quiet is not null && !string.Equals(quiet, announced, StringComparison.Ordinal))
             {
-                output.WriteLine(quiet);
+                Say(output, quiet);
             }
 
             announced = quiet;
@@ -363,13 +363,16 @@ public static class CliRunner
     /// </summary>
     private static void Banner(TextWriter output, string root)
     {
-        output.WriteLine($"paragon-stats {Version} - Homecoming session statistics");
-        output.WriteLine($"reading {root} (read-only; chat channels are never collected)");
-        output.WriteLine("quick start: --watch for a live readout, --help for all options");
+        Say(output, $"paragon-stats {Version} - Homecoming session statistics");
+        Say(output, $"reading {root} (read-only; chat channels are never collected)");
+        Say(output, "quick start: --watch for a live readout, --help for all options");
     }
 
     private static bool Given(IReadOnlyList<string> args, string option) =>
         args.Contains(option, StringComparer.Ordinal);
 
-    private static void Fail(TextWriter error, string message) => error.WriteLine(message);
+    private static void Fail(TextWriter error, string message) => Say(error, message);
+
+    /// <summary>Every line the command writes passes the one console filter (docs/style-guides/encoding.md).</summary>
+    private static void Say(TextWriter writer, string line) => writer.WriteLine(ConsoleText.Printable(line));
 }

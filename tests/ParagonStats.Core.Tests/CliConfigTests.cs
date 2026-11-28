@@ -445,6 +445,34 @@ public sealed class CliConfigTests : IDisposable
     }
 
     [Fact]
+    public void A_non_ascii_path_reaches_the_banner_errors_and_prompts_as_printable_ascii()
+    {
+        // docs/style-guides/encoding.md: everything written to a console is
+        // printable ASCII, and a path is the one thing the user types into it.
+        string game = GameRoot("Héros");
+        using StringWriter banner = new();
+        using StringWriter bannerError = new();
+        Assert.Equal(0, CliRunner.Run([game], banner, bannerError, new CliEnvironment { ConfigPath = ConfigPath }));
+        Assert.Contains("H?ros", banner.ToString(), StringComparison.Ordinal);
+
+        using StringWriter failure = new();
+        using StringWriter failureError = new();
+        Assert.Equal(1, CliRunner.Run([Path.Join(_root, "néant")], failure, failureError, new CliEnvironment { ConfigPath = ConfigPath }));
+        Assert.Contains("n?ant", failureError.ToString(), StringComparison.Ordinal);
+
+        new AppConfigStore(ConfigPath).TrySaveGameRoot(Path.Join(_root, "déplacé"));
+        using StringWriter prompt = new();
+        using StringWriter promptError = new();
+        Assert.Equal(1, CliRunner.Run([], prompt, promptError, new CliEnvironment { ConfigPath = ConfigPath }));
+        Assert.Contains("d?plac?", prompt.ToString(), StringComparison.Ordinal);
+
+        foreach (string text in new[] { banner.ToString(), bannerError.ToString(), failure.ToString(), failureError.ToString(), prompt.ToString(), promptError.ToString() })
+        {
+            Assert.All(text, static symbol => Assert.True(symbol is (>= ' ' and <= '~') or '\r' or '\n', $"U+{(int)symbol:X4}"));
+        }
+    }
+
+    [Fact]
     public void Unwritable_config_location_warns_and_continues()
     {
         string blocker = Path.Join(_root, "blocker");
