@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace ParagonStats.Core.Tests;
 
 /// <summary>
@@ -31,7 +33,7 @@ public sealed class CoverageGateTests : IDisposable
 
         (int exit, string output, string error) = DevScripts.Run(_root, "pwsh", input: null, environment, "-NoProfile", "-NonInteractive", "-File", script);
 
-        Assert.True(passes == (exit == 0), $"exit {exit}: {output}{error}");
+        Assert.True(passes == (exit == 0), string.Create(CultureInfo.InvariantCulture, $"exit {exit}: {output}{error}"));
     }
 
     /// <summary>The body of a step's <c>run: |</c> block, dedented.</summary>

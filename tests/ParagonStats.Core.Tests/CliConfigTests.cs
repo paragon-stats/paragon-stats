@@ -1,3 +1,5 @@
+using System.Globalization;
+
 using ParagonStats.Core.Config;
 using ParagonStats.Core.Stats;
 
@@ -58,7 +60,7 @@ public sealed class CliConfigTests : IDisposable
         // The new content cannot be written: a directory sits where the
         // temporary file goes. A save that wrote the target in place would
         // have replaced the previous location (or, interrupted, truncated it).
-        string temporary = $"{ConfigPath}.{Environment.ProcessId}.tmp";
+        string temporary = string.Create(CultureInfo.InvariantCulture, $"{ConfigPath}.{Environment.ProcessId}.tmp");
         Directory.CreateDirectory(temporary);
         Assert.False(store.TrySaveGameRoot(@"C:\Games\Lost"));
         Assert.Equal(@"C:\Games\Previous", store.LoadGameRoot());
