@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Text;
 
 using ParagonStats.Core.Logging;
 using ParagonStats.Core.Parsing;
@@ -183,9 +184,9 @@ public sealed class CollectionPolicyTests : IDisposable
             held.Accept("acct", line);
         }
 
-        AssertHoldsNoLineText(held, payloads);
+        Assert.Empty(HeldText.Find(held, payloads));
         held.Accept("acct", "2026-09-01 12:00:05 Nova HITS you! Health power was autohit.");
-        AssertHoldsNoLineText(held, payloads);
+        Assert.Empty(HeldText.Find(held, payloads));
 
         // Identity first: the same lines fold straight into an open session.
         SessionTracker known = new();
@@ -213,48 +214,46 @@ public sealed class CollectionPolicyTests : IDisposable
             static part => Assert.True(part.IsPrimitive || part == typeof(DateTime) || typeof(LogEvent).IsAssignableFrom(part), part.ToString()));
     }
 
-    /// <summary>Walks every object reachable from the tracker and finds no string holding a line's text.</summary>
-    private static void AssertHoldsNoLineText(SessionTracker tracker, string[] payloads)
+    [Fact]
+    public void The_held_text_walk_finds_a_payload_in_every_form_it_claims_to_check()
     {
-        HashSet<object> seen = new(ReferenceEqualityComparer.Instance);
-        Stack<object> pending = new([tracker]);
-        while (pending.TryPop(out object? current))
-        {
-            if (current is string text)
-            {
-                Assert.DoesNotContain(payloads, payload => text.Contains(payload, StringComparison.Ordinal));
-                continue;
-            }
+        // The control for the proofs above and below: a walk that could not
+        // find text would pass them all.
+        const string payload = "You gain 10 experience.";
+        object[] holders =
+        [
+            new List<object> { "prefix " + payload },
+            new Tuple<char[]>(payload.ToCharArray()),
+            new StringBuilder(payload),
+            new Tuple<ReadOnlyMemory<char>>(payload.AsMemory()),
+            new Tuple<Memory<char>>(payload.ToCharArray().AsMemory()),
+            new Tuple<byte[]>(Encoding.UTF8.GetBytes(payload)),
+            new Tuple<byte[]>(Encoding.Unicode.GetBytes(payload)),
+        ];
 
-            Type type = current.GetType();
-            if (type.IsPrimitive || type.IsEnum || !seen.Add(current))
-            {
-                continue;
-            }
+        Assert.All(holders, holder => Assert.NotEmpty(HeldText.Find(holder, [payload])));
+        Assert.Empty(HeldText.Find(new Tuple<string>("You gain 20 experience."), [payload]));
+    }
 
-            if (current is Array array)
-            {
-                foreach (object? item in array)
-                {
-                    if (item is not null)
-                    {
-                        pending.Push(item);
-                    }
-                }
+    [Fact]
+    public void The_tailer_keeps_no_text_of_a_line_it_has_handed_on()
+    {
+        const string first = "You gain 10 experience.";
+        const string last = "You gain 20 influence.";
+        string path = Path.Join(_root, "chatlog 2026-09-06.txt");
 
-                continue;
-            }
+        // The first line grows the line buffer to its working size; from then
+        // on a line is written into the same storage, which a plain clear leaves
+        // intact. After a collected line, nothing of it remains.
+        File.WriteAllText(path, "2026-09-01 11:59:59 Entering Atlas Park.\n2026-09-01 12:00:00 " + first + "\n");
+        using ChatLogTailer tailer = new(path);
+        Assert.Equal(2, tailer.Poll().Count);
+        Assert.Empty(HeldText.Find(tailer, [first]));
 
-            for (Type? level = type; level is not null; level = level.BaseType)
-            {
-                foreach (FieldInfo field in level.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
-                {
-                    if (field.GetValue(current) is { } value)
-                    {
-                        pending.Push(value);
-                    }
-                }
-            }
-        }
+        // A final line without its newline is drained; nothing of it remains.
+        File.AppendAllText(path, "2026-09-01 12:00:01 " + last);
+        Assert.Empty(tailer.Poll());
+        Assert.NotNull(tailer.Drain());
+        Assert.Empty(HeldText.Find(tailer, [first, last]));
     }
 }
