@@ -238,7 +238,7 @@ public static class CliRunner
             string? resolved = AppConfigStore.ResolveAccountsDir(target);
             if (resolved is not null)
             {
-                Save(store, target, output);
+                Save(store, target, error);
             }
 
             return resolved ?? target;
@@ -269,7 +269,7 @@ public static class CliRunner
 
         if (!string.Equals(root, saved, StringComparison.Ordinal))
         {
-            Save(store, root!, output);
+            Save(store, root!, error);
         }
 
         return accounts;
@@ -346,11 +346,11 @@ public static class CliRunner
         return 0;
     }
 
-    private static void Save(AppConfigStore store, string gameRoot, TextWriter output)
+    private static void Save(AppConfigStore store, string gameRoot, TextWriter error)
     {
         if (!store.TrySaveGameRoot(gameRoot))
         {
-            output.WriteLine("warning: could not save the game location; you will be prompted again next launch");
+            Fail(error, "warning: could not save the game location; you will be prompted again next launch");
         }
     }
 

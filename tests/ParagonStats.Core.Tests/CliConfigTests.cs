@@ -459,6 +459,7 @@ public sealed class CliConfigTests : IDisposable
         int exit = CliRunner.Run([game], output, error, new CliEnvironment { ConfigPath = configPath });
 
         Assert.Equal(0, exit); // the replay still runs
-        Assert.Contains("could not save the game location", output.ToString(), StringComparison.Ordinal);
+        Assert.Contains("could not save the game location", error.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("could not save", output.ToString(), StringComparison.Ordinal);
     }
 }
