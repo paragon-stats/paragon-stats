@@ -507,6 +507,22 @@ public sealed class CliConfigTests : IDisposable
     }
 
     [Fact]
+    public void The_console_filter_passes_line_endings_and_replaces_everything_else_unprintable()
+    {
+        using StringWriter inner = new();
+        using TextWriter filtered = ConsoleText.Filter(inner);
+
+        filtered.Write("café\t");
+        filtered.Write('—');
+        filtered.WriteLine("ok");
+        filtered.Write(['x', 'ÿ'], 0, 2);
+        filtered.Flush();
+
+        Assert.Equal("caf???ok" + Environment.NewLine + "x?", inner.ToString());
+        Assert.Equal(inner.Encoding, filtered.Encoding);
+    }
+
+    [Fact]
     public void A_non_ascii_path_reaches_the_banner_errors_and_prompts_as_printable_ascii()
     {
         // docs/style-guides/encoding.md: everything written to a console is

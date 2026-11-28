@@ -87,6 +87,16 @@ public static class CliRunner
         ArgumentNullException.ThrowIfNull(error);
         ArgumentNullException.ThrowIfNull(env);
 
+        // Every line the command writes passes the one console filter by
+        // construction. The text UI alone gets the raw writer: it paints with
+        // escape sequences, and Frame filters every cell it is given.
+        using TextWriter filteredOutput = ConsoleText.Filter(output);
+        using TextWriter filteredError = ConsoleText.Filter(error);
+        return Command(args, filteredOutput, filteredError, env, terminal: output);
+    }
+
+    private static int Command(IReadOnlyList<string> args, TextWriter output, TextWriter error, CliEnvironment env, TextWriter terminal)
+    {
         int? answered = Preflight(args, output, error);
         if (answered is not null)
         {
@@ -126,7 +136,7 @@ public static class CliRunner
         // what the golden flows check.
         if (target is null && !watch && env.Interactive)
         {
-            return Interactive(accounts, output, env);
+            return Interactive(accounts, terminal, env);
         }
 
         Banner(output, accounts);
@@ -195,7 +205,7 @@ public static class CliRunner
         {
             foreach (string line in HelpText)
             {
-                Say(output, line);
+                output.WriteLine(line);
             }
 
             return 0;
@@ -203,7 +213,7 @@ public static class CliRunner
 
         if (Given(args, "--version"))
         {
-            Say(output, Version);
+            output.WriteLine(Version);
             return 0;
         }
 
@@ -250,7 +260,7 @@ public static class CliRunner
         bool fromConfig = saved is not null;
         while (accounts is null)
         {
-            Say(output, (root, fromConfig) switch
+            output.WriteLine((root, fromConfig) switch
             {
                 (null, _) => "First launch: enter the Homecoming install location (e.g. C:\\Games\\Homecoming):",
                 (_, true) => $"Saved game location has no chatlogs ({root}); enter the Homecoming install location:",
@@ -298,7 +308,7 @@ public static class CliRunner
 
     private static int Watch(string accountsDir, TextWriter output, CliEnvironment env)
     {
-        Say(output, $"watching {accountsDir} - Ctrl+C for the session summary");
+        output.WriteLine($"watching {accountsDir} - Ctrl+C for the session summary");
         SessionTracker tracker = new();
         using LogWatcher watcher = new(accountsDir, SessionTracker.IdleTimeout);
         LiveMonitor monitor = new(watcher, tracker, env.ClientRunning);
@@ -316,19 +326,19 @@ public static class CliRunner
             {
                 foreach (CharacterSession session in tracker.Open)
                 {
-                    Say(output, SummaryFormatter.FormatLive(session));
+                    output.WriteLine(SummaryFormatter.FormatLive(session));
                 }
 
                 if (tracker.Open.Count > 1)
                 {
-                    Say(output, SummaryFormatter.FormatCombined(tracker.Open));
+                    output.WriteLine(SummaryFormatter.FormatCombined(tracker.Open));
                 }
             }
 
             string? quiet = notice();
             if (quiet is not null && !string.Equals(quiet, announced, StringComparison.Ordinal))
             {
-                Say(output, quiet);
+                output.WriteLine(quiet);
             }
 
             announced = quiet;
@@ -363,16 +373,13 @@ public static class CliRunner
     /// </summary>
     private static void Banner(TextWriter output, string root)
     {
-        Say(output, $"paragon-stats {Version} - Homecoming session statistics");
-        Say(output, $"reading {root} (read-only; chat channels are never collected)");
-        Say(output, "quick start: --watch for a live readout, --help for all options");
+        output.WriteLine($"paragon-stats {Version} - Homecoming session statistics");
+        output.WriteLine($"reading {root} (read-only; chat channels are never collected)");
+        output.WriteLine("quick start: --watch for a live readout, --help for all options");
     }
 
     private static bool Given(IReadOnlyList<string> args, string option) =>
         args.Contains(option, StringComparer.Ordinal);
 
-    private static void Fail(TextWriter error, string message) => Say(error, message);
-
-    /// <summary>Every line the command writes passes the one console filter (docs/style-guides/encoding.md).</summary>
-    private static void Say(TextWriter writer, string line) => writer.WriteLine(ConsoleText.Printable(line));
+    private static void Fail(TextWriter error, string message) => error.WriteLine(message);
 }
