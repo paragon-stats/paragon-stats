@@ -69,11 +69,16 @@ data against the build goals and targets."
 - **The link**: paragon-stats writes a session summary file in a documented format;
   the build engine reads it and compares observed results with the build's goals.
   Each product works alone; the comparison appears when both are present.
+- **The export is a dependency of the build engine's v1.0.0**: its v1 exit gates
+  (the in-game captures) take their measurements from this session export (PS-25),
+  so the export ships before paragon-stats' own 1.0 gates.
 - **The suite database** comes after both products' v1 releases and before the
   graphical 2.0. In the maintainer's words: "Remember that there's a deliverable to
   load the log data to a sqlite database or other lightweight solution to progress
   these individual tools to a suite to manage characters, inventory, and builds."
   Until then 1.0 is file-based: past sessions and the export are files.
+  #230 is split along that line: its export half (PS-24, PS-25) is 1.0, and its
+  database half belongs to the suite database milestone.
 
 ## Chat-log privacy
 
@@ -124,11 +129,11 @@ the published binary today; "v2 graphical" is what the graphical UI must reach.
 | PS-18 | Procs per minute | The player knows how often procs fire | TBD - needs a decision (how a proc's damage line is told apart) | not started | required | — |
 | PS-19 | Session timer | The player knows how long each session has run | Per session: start time and elapsed time; every rate divides by this elapsed time | in the binary | required | #127 |
 | PS-20 | Architect tickets | The farmer knows the tickets earned, in total and per hour | Per session: tickets, total and per hour, kept apart from influence | in the binary | required | #92 |
-| PS-21 | Market income and spend | The player knows what the market paid and cost | Per session: money from sales and money paid, never folded into combat rates | in the binary | TBD - needs a decision | — |
+| PS-21 | Market income and spend | The player knows what the market paid and cost | Per session: money from sales and money paid, as the logs record them, never folded into combat rates | in the binary | required | — |
 | PS-22 | Farm-map rollups | The farmer knows which map earns the most per active minute | TBD - needs a decision (map against AE arc identity, visit counting, ticket-cap losses; see #225) | parsed but not reported | required | #225 |
-| PS-23 | Survivability | The player knows how well a character survives | Per session: damage taken, healing received, deaths, and time spent near defeat; TBD - needs a decision (the near-defeat threshold) | not started | required | — |
-| PS-24 | Session history and comparison | The build tester can keep past sessions and compare them | A finished session can be kept and later shown beside another, with the difference in each metric; in 1.0 the history is files; TBD - needs a decision (how the files are stored) | not started | required | #230 |
-| PS-25 | Session summary export | The build engine can compare a session with a build's goals | A session summary is written to a file in a documented format that `homecoming-build-companion` reads; TBD - needs a decision (the format) | not started | required | #230 |
+| PS-23 | Survivability | The player knows how well a character survives | Per session: damage taken, healing received, deaths, and time spent near defeat; TBD - needs a decision (the near-defeat threshold) | not started | required | #108, #109, #112, #120, #121 |
+| PS-24 | Session history and comparison | The build tester can keep past sessions and compare them | A finished session can be kept and later shown beside another, with the difference in each metric; in 1.0 the history is files; TBD - needs a decision (how the files are stored) | not started | required | #230 (export half) |
+| PS-25 | Session summary export | The build engine can compare a session with a build's goals | A session summary is written to a file in a documented format that `homecoming-build-companion` reads; the build engine's v1 exit gates take their measurements from it, so it is a dependency of that product's v1.0.0; TBD - needs a decision (the format) | not started | required | #230 (export half) |
 | PS-26 | Choose a theme | The player picks the look | A built-in theme is chosen by name with an option or a setting | not started | required | — |
 | PS-27 | Add a theme from a file | The player adds a look without a new release | A theme file in the configuration folder, in the format in [the UI guide](style-guides/ui-design.md), is offered by name; a file that cannot be read or fails the contrast check is refused with an error and the default theme is used | not started | required | — |
 | PS-28 | No communication text held | The player can trust that nothing other players typed is kept | A log full of communication-channel lines leaves none of their text in memory, on screen or in any file; only the line categories a metric or report reads are held | in the binary (refused before storage); cache limited to the needed categories: not started | required | — |
@@ -136,8 +141,8 @@ the published binary today; "v2 graphical" is what the graphical UI must reach.
 | PS-30 | A release the player can trust | The player runs the binary that was tested, and its numbers are the verified ones | The downloaded asset matches the release digest and is signed; it runs on a machine with no SDK; the metrics are read out of the published binary against the captured logs; the export format round-trips across releases | partly: the published binary is checked in CI; the rest: not started | required | #11, #37, #168, #240, #243 |
 | PS-31 | Market value of drops | The player knows what a session's drops are worth on the market | TBD - needs a decision (from the vault's auction data) | later, not 1.0 | TBD - needs a decision | — |
 
-Open issues outside the inventory: the 60 in the Backlog milestone, apart from #92
-named in PS-20, and the 14 in Continuous Improvement (repository tooling, not
+Open issues outside the inventory: the 60 in the Backlog milestone, apart from the
+six named in PS-20 and PS-23, and the 14 in Continuous Improvement (repository tooling, not
 product features). The 2.0 and 3.0 front ends are tracked in the
 [roadmap](ROADMAP.md).
 
@@ -147,7 +152,8 @@ product features). The 2.0 and 3.0 front ends are tracked in the
 - **Storage in 1.0 = files**: an in-memory fold for the live path (bounded memory),
   and files for past sessions and the export. The CoH chat logs are the source of
   truth; everything derived is recomputable from them. A database (SQLite or another
-  lightweight store) is the suite database milestone, after both v1 releases.
+  lightweight store) is the suite database milestone, after both v1 releases; #230's
+  database half moves there and its export half stays in 1.0.
 - **Identity = account → character → session**, opened by identity triggers (login
   banner or the self-only Health/Stamina heartbeat), closed by the next trigger, 30
   minutes of silence (the game's AFK-logout safety), or client exit. Multibox: monitor
@@ -168,9 +174,10 @@ product features). The 2.0 and 3.0 front ends are tracked in the
 
 ## Out of scope for 1.0 (Backlog)
 
-Market/vendor income, per-set / per-powerset aggregation, the graphical UI (2.0), the
-in-game overlay (3.0), graphs, sound alerts, OCR build parsing, market value of drops
-from the vault's auction data, and the long tail of HeroStats features.
+Per-set / per-powerset aggregation, the graphical UI (2.0), the in-game overlay (3.0),
+graphs, sound alerts, OCR build parsing, valuing unsold drops from the vault's auction
+data (PS-31), and the long tail of HeroStats features. Market money earned and spent,
+as the logs record it, is in 1.0 (PS-21).
 Pulled in by operator decision; a pull with knock-on effects on already-identified
 issues forces dependency evaluation.
 
@@ -186,12 +193,10 @@ issues forces dependency evaluation.
 
 - Which captured logs form the fixed verification set (success measure).
 - How past sessions are stored as files in 1.0 (PS-24).
-- The format of the session summary export (PS-25), beyond JSON.
+- The format of the session summary export (PS-25), beyond JSON; needed before the
+  build engine's v1 exit gates can be measured.
 - Which issues among #86 to #164 are 1.0 and which later where their milestone does
-  not settle it. Survivability (PS-23) overlaps Backlog issues #108, #109, #112, #120
-  and #121; tickets (PS-20, #92) are in the binary but in Backlog.
-- Market money is in the binary (PS-21) while "Market/vendor income" is out of scope
-  for 1.0: whether that means vendor income only, and whether PS-21 is required in 2.0.
+  not settle it. Tickets (PS-20, #92) are in the binary but in Backlog.
 - The open points named in PS-07, PS-11, PS-18 and PS-22.
 - The near-defeat threshold (PS-23).
 - Whether market value of drops (PS-31) joins 2.0 or a later version.
