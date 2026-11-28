@@ -79,9 +79,11 @@ jobs:
           MIN_COVERAGE: '100'
         run: |
           $s = (Get-Content coveragereport/Summary.json -Raw | ConvertFrom-Json).summary
-          if ($null -eq $s.linecoverage -or $s.coverablelines -eq 0) {
-            Write-Host '::notice::No production code to cover yet — coverage gate passes (bootstrap).'
-            exit 0
+          # A report that measured nothing is a broken collection, not a pass
+          # (docs/style-guides/security.md, rule 5).
+          if ($null -eq $s.linecoverage -or -not $s.coverablelines) {
+            Write-Error 'The coverage report has no line-coverage figure or no coverable lines.'
+            exit 1
           }
           $cov = [double]$s.linecoverage
           $min = [double]$env:MIN_COVERAGE
