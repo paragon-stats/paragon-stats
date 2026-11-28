@@ -224,7 +224,7 @@ public sealed class SessionTracker
         // silence: 900 XP earned before a one-hour gap credited to a character
         // named after it, with the session backdated to match.
         _held.Remove(account, out Held? waiting);
-        Queue<(LogLine Line, LogEvent Event)>? adopted =
+        Queue<(DateTime Timestamp, LogEvent Event, bool Counted)>? adopted =
             trigger is not SessionStart
             && waiting is { Events.Count: > 0 }
             && line.Timestamp - waiting.Newest < IdleTimeout
@@ -235,7 +235,7 @@ public sealed class SessionTracker
         // they do. Anchoring it at the trigger would credit those earnings to a
         // window that did not contain them, and every rate read from that
         // window would run high.
-        DateTime start = adopted is null ? line.Timestamp : adopted.Peek().Line.Timestamp;
+        DateTime start = adopted is null ? line.Timestamp : adopted.Peek().Timestamp;
         CharacterSession session = new(account, character, start, _opened++);
         _current[account] = session;
 
@@ -244,12 +244,15 @@ public sealed class SessionTracker
             return session;
         }
 
-        foreach ((LogLine held, LogEvent heldEvent) in adopted)
+        foreach ((DateTime heldAt, LogEvent heldEvent, bool counted) in adopted)
         {
             Tally(heldEvent, -1);
-            session.LastSeen = held.Timestamp;
+            session.LastSeen = heldAt;
             session.Stats.Apply(heldEvent);
-            session.Messages.Add(held.Payload);
+            if (counted)
+            {
+                session.Messages.AddAdmitted();
+            }
         }
 
         return session;
@@ -283,7 +286,13 @@ public sealed class SessionTracker
             waiting.Events.Dequeue();
         }
 
-        waiting.Events.Enqueue((line, logEvent));
+        // The event and the line's time are held, never its text: an
+        // uncategorized line keeps only its category, and the message cache's
+        // verdict on the payload is taken now, while the payload is in hand.
+        waiting.Events.Enqueue((
+            line.Timestamp,
+            logEvent is UncategorizedLine ? UncategorizedLine.Empty : logEvent,
+            !CollectionPolicy.RefusesPayload(line.Payload)));
         waiting.Newest = line.Timestamp;
     }
 
@@ -325,7 +334,7 @@ public sealed class SessionTracker
     /// <summary>Events waiting on an identity, and when the newest of them arrived.</summary>
     private sealed class Held
     {
-        public Queue<(LogLine Line, LogEvent Event)> Events { get; } = new();
+        public Queue<(DateTime Timestamp, LogEvent Event, bool Counted)> Events { get; } = new();
 
         public DateTime Newest { get; set; }
     }

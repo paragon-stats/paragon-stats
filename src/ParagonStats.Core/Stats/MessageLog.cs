@@ -24,6 +24,9 @@ public sealed class MessageLog
             return;
         }
 
-        TotalCaptured++;
+        AddAdmitted();
     }
+
+    /// <summary>Counts a line whose payload the policy already admitted, for a caller that no longer holds it.</summary>
+    internal void AddAdmitted() => TotalCaptured++;
 }

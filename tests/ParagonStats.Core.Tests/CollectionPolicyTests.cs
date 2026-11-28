@@ -162,4 +162,99 @@ public sealed class CollectionPolicyTests : IDisposable
         Assert.Equal("Nova", session.Character);
         Assert.Equal(10, session.Stats.Experience);
     }
+
+    [Fact]
+    public void Lines_held_before_the_identity_keep_no_text_and_fold_as_if_the_identity_came_first()
+    {
+        string[] beforeIdentity =
+        [
+            "2026-09-01 12:00:00 You gain 10 experience.",
+            "2026-09-01 12:00:01 [Tell] Someone: private words",
+            "2026-09-01 12:00:02 You activated the Hasten power.",
+            "2026-09-01 12:00:03 Something no grammar recognises, held all the same.",
+            "2026-09-01 12:00:04 Using global chat handle @Handle",
+        ];
+        string[] payloads = [.. beforeIdentity.Select(static line => line[20..])];
+
+        // Identity last: every line before it waits in the tracker's buffer.
+        SessionTracker held = new();
+        foreach (string line in beforeIdentity)
+        {
+            held.Accept("acct", line);
+        }
+
+        AssertHoldsNoLineText(held, payloads);
+        held.Accept("acct", "2026-09-01 12:00:05 Nova HITS you! Health power was autohit.");
+        AssertHoldsNoLineText(held, payloads);
+
+        // Identity first: the same lines fold straight into an open session.
+        SessionTracker known = new();
+        known.Accept("acct", "2026-09-01 12:00:00 Nova HITS you! Health power was autohit.");
+        foreach (string line in beforeIdentity)
+        {
+            known.Accept("acct", line);
+        }
+
+        CharacterSession adopted = Assert.Single(held.Sessions);
+        CharacterSession direct = Assert.Single(known.Sessions);
+        Assert.Equal(0, held.UnattributedCount);
+        Assert.Equal(direct.Start, adopted.Start);
+        Assert.Equal(direct.Messages.TotalCaptured, adopted.Messages.TotalCaptured);
+        Assert.Equal(direct.Stats.CategoryCounts.OrderBy(static entry => entry.Key), adopted.Stats.CategoryCounts.OrderBy(static entry => entry.Key));
+        Assert.Equal(direct.Stats.Experience, adopted.Stats.Experience);
+        Assert.Equal(direct.Stats.Activations, adopted.Stats.Activations);
+        Assert.Equal(4, adopted.Messages.TotalCaptured); // reward, activation, uncategorized, pulse
+
+        // The buffer's element holds only numbers, flags and parsed events.
+        Type buffer = typeof(SessionTracker).GetNestedType("Held", BindingFlags.NonPublic)!
+            .GetProperty("Events")!.PropertyType.GetGenericArguments()[0];
+        Assert.All(
+            buffer.GetGenericArguments(),
+            static part => Assert.True(part.IsPrimitive || part == typeof(DateTime) || typeof(LogEvent).IsAssignableFrom(part), part.ToString()));
+    }
+
+    /// <summary>Walks every object reachable from the tracker and finds no string holding a line's text.</summary>
+    private static void AssertHoldsNoLineText(SessionTracker tracker, string[] payloads)
+    {
+        HashSet<object> seen = new(ReferenceEqualityComparer.Instance);
+        Stack<object> pending = new([tracker]);
+        while (pending.TryPop(out object? current))
+        {
+            if (current is string text)
+            {
+                Assert.DoesNotContain(payloads, payload => text.Contains(payload, StringComparison.Ordinal));
+                continue;
+            }
+
+            Type type = current.GetType();
+            if (type.IsPrimitive || type.IsEnum || !seen.Add(current))
+            {
+                continue;
+            }
+
+            if (current is Array array)
+            {
+                foreach (object? item in array)
+                {
+                    if (item is not null)
+                    {
+                        pending.Push(item);
+                    }
+                }
+
+                continue;
+            }
+
+            for (Type? level = type; level is not null; level = level.BaseType)
+            {
+                foreach (FieldInfo field in level.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
+                {
+                    if (field.GetValue(current) is { } value)
+                    {
+                        pending.Push(value);
+                    }
+                }
+            }
+        }
+    }
 }
