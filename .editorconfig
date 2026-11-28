@@ -33,11 +33,6 @@ indent_size = 2
 [.config/dotnet-tools.json]
 insert_final_newline = unset
 
-# Make requires a tab to introduce a recipe line; the [*] space rule would
-# otherwise flag correct syntax (the only findings in a full-tree lint).
-[Makefile]
-indent_style = tab
-
 # C# files
 [*.cs]
 

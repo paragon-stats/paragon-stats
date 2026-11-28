@@ -17,7 +17,7 @@ using System.Diagnostics;
 using System.Text;
 
 string[] roots = ["scripts", Path.Combine("src", "ParagonStats.Cli")];
-string[] extensions = [".cs", ".py", ".sh", ".ps1"];
+string[] extensions = [".cs", ".sh", ".ps1"];
 
 List<(string Path, string Text)> files = [];
 if (args.Contains("--staged"))
