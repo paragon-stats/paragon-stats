@@ -253,8 +253,10 @@ public sealed class CliConfigTests : IDisposable
         using StringWriter output = new();
         using StringWriter error = new();
 
-        Assert.Equal(1, CliRunner.Run(["--watch", file], output, error, new CliEnvironment { ConfigPath = ConfigPath }));
+        // A file target for --watch is bad usage (exit 2), not "no chatlogs" (exit 1).
+        Assert.Equal(2, CliRunner.Run(["--watch", file], output, error, new CliEnvironment { ConfigPath = ConfigPath }));
         Assert.Contains("--watch needs a directory", error.ToString(), StringComparison.Ordinal);
+        Assert.Empty(output.ToString());
 
         Assert.Equal(2, CliRunner.Run(["a", "b"], output, error, new CliEnvironment { ConfigPath = ConfigPath }));
         Assert.Contains("usage:", error.ToString(), StringComparison.Ordinal);

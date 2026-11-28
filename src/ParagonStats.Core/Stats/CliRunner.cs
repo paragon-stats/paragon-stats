@@ -107,7 +107,7 @@ public static class CliRunner
             if (watch)
             {
                 Fail(error, "--watch needs a directory, not a file");
-                return 1;
+                return 2;
             }
 
             Banner(output, target);
