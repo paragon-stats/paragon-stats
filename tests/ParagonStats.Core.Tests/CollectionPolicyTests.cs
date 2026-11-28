@@ -1,3 +1,5 @@
+using System.Reflection;
+
 using ParagonStats.Core.Logging;
 using ParagonStats.Core.Parsing;
 using ParagonStats.Core.Sessions;
@@ -48,9 +50,33 @@ public sealed class CollectionPolicyTests : IDisposable
 
         CharacterSession session = Assert.Single(tracker.Sessions);
         Assert.Equal(1, session.Messages.TotalCaptured); // the banner alone: no capture, no count
-        Assert.DoesNotContain(session.Messages.Messages, message => message.Payload.Contains("Someone", StringComparison.Ordinal));
-        Assert.DoesNotContain(session.Messages.Messages, message => message.Payload.Contains("@Handle", StringComparison.Ordinal));
-        Assert.DoesNotContain(session.Messages.Messages, message => message.Payload.Contains("Channel", StringComparison.Ordinal));
+        Assert.Equal(1, session.Stats.CategoryCounts.Values.Sum()); // and no event reached the stats
+    }
+
+    [Fact]
+    public void Reading_communication_and_ordinary_lines_holds_no_line_text_and_counts_only_the_ordinary()
+    {
+        string path = Path.Join(_root, "chatlog 2026-09-05.txt");
+        File.WriteAllLines(path, [
+            "2026-09-01 12:00:00 Welcome to City of Heroes, Nova!",
+            "2026-09-01 12:00:01 [Tell] Someone: private words",
+            "2026-09-01 12:00:02 You gain 10 experience.",
+            "2026-09-01 12:00:03 Using global chat handle @Handle",
+            "2026-09-01 12:00:04 Joined channel 'ChannelA'",
+            "| a continuation line of the message of the day",
+            "2026-09-01 12:00:05 Entering Atlas Park.",
+        ]);
+
+        CharacterSession session = Assert.Single(LogReplayer.Replay([path]).Sessions);
+
+        // The three ordinary lines are counted, exactly as before the cache
+        // stopped holding their text; the four communication lines are not.
+        Assert.Equal(3, session.Messages.TotalCaptured);
+
+        // Nothing in the message cache can hold a line: its state is numbers.
+        Assert.All(
+            typeof(MessageLog).GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic),
+            static field => Assert.True(field.FieldType.IsPrimitive, $"{field.Name} is {field.FieldType}"));
     }
 
     [Theory]
@@ -100,15 +126,15 @@ public sealed class CollectionPolicyTests : IDisposable
     [Fact]
     public void The_message_log_refuses_communication_payloads_even_if_handed_one()
     {
-        // Defense in depth: the only lifetime-retaining store gates too.
+        // Defense in depth: the per-session count gates too, so a
+        // communication line handed to it past the upstream gates never counts.
         MessageLog log = new();
-        log.Add(new DateTime(2026, 9, 1, 12, 0, 0), EventCategory.Uncategorized, "[Tell] Someone: private words");
-        log.Add(new DateTime(2026, 9, 1, 12, 0, 1), EventCategory.Uncategorized, " Using global chat handle @Handle");
-        Assert.Empty(log.Messages);
+        log.Add("[Tell] Someone: private words");
+        log.Add(" Using global chat handle @Handle");
         Assert.Equal(0, log.TotalCaptured);
 
-        log.Add(new DateTime(2026, 9, 1, 12, 0, 2), EventCategory.Reward, "You gain 10 experience.");
-        Assert.Single(log.Messages);
+        log.Add("You gain 10 experience.");
+        Assert.Equal(1, log.TotalCaptured);
     }
 
     [Fact]

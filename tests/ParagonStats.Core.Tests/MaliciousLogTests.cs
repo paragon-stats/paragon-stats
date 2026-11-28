@@ -187,7 +187,8 @@ public sealed class MaliciousLogTests : IDisposable
         CharacterSession session = Assert.Single(result.Sessions);
 
         Assert.Equal(2, session.Messages.TotalCaptured); // banner + reward, nothing else
-        Assert.DoesNotContain(session.Messages.Messages, message => message.Payload.Contains("SECRET", StringComparison.Ordinal));
+        Assert.Equal(2, session.Stats.CategoryCounts.Values.Sum()); // no refused line became an event
+        Assert.DoesNotContain(session.Stats.DamageByPower.Keys, static power => power.Contains("SECRET", StringComparison.Ordinal));
         Assert.DoesNotContain("SECRET", SummaryFormatter.Format(result), StringComparison.Ordinal);
         Assert.Equal(0, result.UnattributedCount); // refused lines are not even counted
     }

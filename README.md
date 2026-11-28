@@ -64,7 +64,7 @@ collecting what players say to each other, and this tool cannot.
 
 What data lines *do* carry, stated plainly: other players' character names
 appear in the game's own combat text (a teammate's killing blow, a foe you
-damaged, a pet's name), and those lines are kept because team and farm stats
+damaged, a pet's name), and those lines are read because team and farm stats
 are computed from them. Nothing is retained from a communication channel.
 
 ## How it works

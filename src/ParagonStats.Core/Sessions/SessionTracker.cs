@@ -178,7 +178,7 @@ public sealed class SessionTracker
         // this point - the parser dumps them (zero collection, by ruling).
         session.LastSeen = line.Timestamp;
         session.Stats.Apply(logEvent);
-        session.Messages.Add(line.Timestamp, logEvent.Category, line.Payload);
+        session.Messages.Add(line.Payload);
     }
 
     /// <summary>
@@ -249,7 +249,7 @@ public sealed class SessionTracker
             Tally(heldEvent, -1);
             session.LastSeen = held.Timestamp;
             session.Stats.Apply(heldEvent);
-            session.Messages.Add(held.Timestamp, heldEvent.Category, held.Payload);
+            session.Messages.Add(held.Payload);
         }
 
         return session;

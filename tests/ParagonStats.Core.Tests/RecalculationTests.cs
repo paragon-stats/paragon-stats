@@ -310,7 +310,6 @@ public sealed class RecalculationTests : IDisposable
             Assert.Equal(Categories(left.Stats.CategoryCounts), Categories(right.Stats.CategoryCounts));
             Assert.Equal(Powers(left.Stats.DamageByPower), Powers(right.Stats.DamageByPower));
             Assert.Equal(left.Messages.TotalCaptured, right.Messages.TotalCaptured);
-            Assert.Equal(left.Messages.Messages, right.Messages.Messages);
         }
 
         // The user-visible oracle, on top of the field-by-field comparison.

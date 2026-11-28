@@ -1,5 +1,6 @@
 using System.Globalization;
 
+using ParagonStats.Core.Logging;
 using ParagonStats.Core.Parsing;
 using ParagonStats.Core.Sessions;
 using ParagonStats.Core.Stats;
@@ -44,16 +45,20 @@ public sealed class ReplayTests : IDisposable
         // nothing is unattributed here.
         Assert.Equal(0, result.UnattributedCount);
 
-        // The banner itself is counted and captured in the session it opens.
+        // The banner itself is counted and captured in the session it opens:
+        // every captured line is one event in the stats, and one of them is
+        // the session banner.
         Assert.Equal(1, session.Stats.CategoryCounts.GetValueOrDefault(EventCategory.Session));
-        Assert.Contains(session.Messages.Messages, message => message.Payload.StartsWith("Welcome to City of Heroes", StringComparison.Ordinal));
+        Assert.Equal(session.Messages.TotalCaptured, session.Stats.CategoryCounts.Values.Sum());
 
         // Zero collection: the continuation line, the bracketed lines, the
         // markup-opening gmotd line, the global-handle line, and the three
         // channel-membership lines are all refused before materialization -
-        // 12 fixture lines, 4 captured.
+        // 12 fixture lines, 8 refused, 4 captured.
+        string[] lines = File.ReadAllLines(Fixture("real-session-banner.txt"));
+        Assert.Equal(8, lines.Count(static line => CollectionPolicy.Refuses(line)));
+        Assert.True(CollectionPolicy.Refuses(Assert.Single(lines, static line => line.Contains("continuation", StringComparison.Ordinal))));
         Assert.Equal(4, session.Messages.TotalCaptured);
-        Assert.DoesNotContain(session.Messages.Messages, message => message.Payload.Contains("continuation", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -82,9 +87,28 @@ public sealed class ReplayTests : IDisposable
     [Fact]
     public void Crlf_fixture_parses_identically_to_lf()
     {
-        ReplayResult result = LogReplayer.Replay([WithBanner("real-crlf-storm.txt")]);
-        CharacterSession session = Assert.Single(result.Sessions);
-        Assert.All(session.Messages.Messages, message => Assert.False(message.Payload.EndsWith('\r')));
+        string crlf = WithBanner("real-crlf-storm.txt");
+        Assert.Contains("\r\n", File.ReadAllText(crlf), StringComparison.Ordinal); // the fixture really is CRLF
+        string unix = Path.Join(_root, "lf-storm.txt");
+        File.WriteAllText(unix, File.ReadAllText(crlf).Replace("\r\n", "\n", StringComparison.Ordinal));
+
+        // The payloads the session is fed carry no carriage return...
+        using (ChatLogTailer tailer = new(crlf))
+        {
+            Assert.All(tailer.Poll(), static raw =>
+            {
+                Assert.True(LogLineReader.TryParse(raw, out LogLine line));
+                Assert.False(line.Payload.EndsWith('\r'));
+            });
+        }
+
+        // ...so the CRLF log reports exactly what its LF copy reports.
+        CharacterSession fromCrlf = Assert.Single(LogReplayer.Replay([crlf]).Sessions);
+        CharacterSession fromLf = Assert.Single(LogReplayer.Replay([unix]).Sessions);
+        Assert.Equal(fromLf.Messages.TotalCaptured, fromCrlf.Messages.TotalCaptured);
+        Assert.Equal(fromLf.Stats.CategoryCounts.OrderBy(static entry => entry.Key), fromCrlf.Stats.CategoryCounts.OrderBy(static entry => entry.Key));
+        Assert.Equal(fromLf.Stats.DamageByPower.OrderBy(static entry => entry.Key, StringComparer.Ordinal), fromCrlf.Stats.DamageByPower.OrderBy(static entry => entry.Key, StringComparer.Ordinal));
+        Assert.Equal(fromLf.Stats.TotalDamage, fromCrlf.Stats.TotalDamage);
     }
 
     [Fact]
@@ -102,11 +126,13 @@ public sealed class ReplayTests : IDisposable
         // The fixture is four real tell lines. Zero collection (operator
         // ruling): only the harness banner is captured; no bracketed payload,
         // no channel, no content survives anywhere in the session.
+        Assert.All(File.ReadLines(Fixture("real-chat-channels.txt")), static line => Assert.True(CollectionPolicy.Refuses(line)));
         ReplayResult result = LogReplayer.Replay([WithBanner("real-chat-channels.txt")]);
         CharacterSession session = Assert.Single(result.Sessions);
         Assert.Equal(1, session.Messages.TotalCaptured);
-        Assert.DoesNotContain(session.Messages.Messages, static message => message.Payload.StartsWith('['));
-        Assert.DoesNotContain(session.Messages.Messages, static message => message.Payload.Contains("redacted", StringComparison.OrdinalIgnoreCase));
+        Assert.Equal([new KeyValuePair<EventCategory, long>(EventCategory.Session, 1)], session.Stats.CategoryCounts);
+        Assert.Empty(session.Stats.DamageByPower);
+        Assert.DoesNotContain("redacted", SummaryFormatter.Format(result), StringComparison.OrdinalIgnoreCase);
         Assert.Equal(0, result.UnattributedCount);
     }
 
