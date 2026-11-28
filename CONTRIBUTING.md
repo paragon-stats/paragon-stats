@@ -112,4 +112,6 @@ GPL, AGPL, MPL, or source-available non-OSI licenses. Verify the SPDX identifier
 package's actual `LICENSE`.
 
 **AI assistance.** Welcome — but AI meta-docs aren't committed; see the
-[AI-assistance policy](docs/style-guides/ai-assistance-policy.md).
+[AI-assistance policy](docs/style-guides/ai-assistance-policy.md). Its one exception,
+[AGENTS.md](AGENTS.md), lists the build, test and check commands to run before a change is
+called done.

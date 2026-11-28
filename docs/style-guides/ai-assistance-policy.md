@@ -8,8 +8,13 @@ This policy is about what gets **committed**, not how you work.
 Agent instruction files are intentionally **kept out of the repo** — their absence
 is policy, not an oversight:
 
-- `CLAUDE.md`, `AGENTS.md`, `.cursorrules`, `copilot-instructions.md`,
+- `CLAUDE.md`, `.cursorrules`, `copilot-instructions.md`,
   `.github/copilot-instructions.md`, `.claude/rules/`, and similar.
+
+The one exception is a tool-neutral [`AGENTS.md`](../../AGENTS.md) at the repository root.
+It may hold only the build, test and check commands to run before a change is called done, and links to where the rules live.
+It holds no persona, no instructions on how an agent should behave, no tool-specific settings, no rule restated from a guide, and no personal name or machine-specific path.
+An `AGENTS.md` anywhere else in the tree stays excluded.
 
 Why:
 
