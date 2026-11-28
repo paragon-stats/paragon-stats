@@ -36,6 +36,47 @@ public sealed class CliConfigTests : IDisposable
     }
 
     [Fact]
+    public void Store_saves_a_relative_location_as_an_absolute_path()
+    {
+        // Stored as typed, a relative path resolves against whatever folder the
+        // next run happens to start in.
+        AppConfigStore store = new(ConfigPath);
+
+        Assert.True(store.TrySaveGameRoot(Path.Join("relative", "game")));
+
+        string? saved = store.LoadGameRoot();
+        Assert.True(Path.IsPathFullyQualified(saved!), saved);
+        Assert.Equal(Path.GetFullPath(Path.Join("relative", "game")), saved);
+    }
+
+    [Fact]
+    public void A_failed_save_leaves_the_previous_file_intact()
+    {
+        AppConfigStore store = new(ConfigPath);
+        Assert.True(store.TrySaveGameRoot(@"C:\Games\Previous"));
+
+        // The new content cannot be written: a directory sits where the
+        // temporary file goes. A save that wrote the target in place would
+        // have replaced the previous location (or, interrupted, truncated it).
+        string temporary = $"{ConfigPath}.{Environment.ProcessId}.tmp";
+        Directory.CreateDirectory(temporary);
+        Assert.False(store.TrySaveGameRoot(@"C:\Games\Lost"));
+        Assert.Equal(@"C:\Games\Previous", store.LoadGameRoot());
+        Directory.Delete(temporary);
+
+        // The new content is written but cannot be moved over a target that a
+        // reader holds open: the previous file is whole, and the temporary file
+        // is not left beside it.
+        using (new FileStream(ConfigPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            Assert.False(store.TrySaveGameRoot(@"C:\Games\Lost"));
+        }
+
+        Assert.Equal(@"C:\Games\Previous", store.LoadGameRoot());
+        Assert.Equal([ConfigPath], Directory.GetFiles(Path.GetDirectoryName(ConfigPath)!));
+    }
+
+    [Fact]
     public void Resolve_accepts_game_root_or_accounts_shaped_dir_and_rejects_the_rest()
     {
         string game = GameRoot();
