@@ -41,8 +41,8 @@ The .NET 10 SDK covers the coverage path too: `dotnet-coverage` targets an older
 rolls forward, so a host carrying that runtime collects on it instead.
 `scripts/dev/check-coverage-runtime.cs` reports which runtime resolves and names the two ways to
 move it — drop the older runtime, or set `DOTNET_ROLL_FORWARD=LatestMajor` for the collector.
-Collecting on .NET 8 is accepted until runner images stop shipping it, though its support ends
-2026-11-10.
+Collecting on .NET 8 is accepted until runner images stop shipping it, although its support
+ended on 2026-11-10.
 
 `dotnet run scripts/dev/check-mutations.cs` is not wired into either hook — it rebuilds per
 mutation, which is too slow for both. Run it by hand when touching `CliEnvironment`, `TuiHost`,
@@ -60,6 +60,21 @@ linter set and the config cannot drift either.
 
 Enforced by `.editorconfig` and analyzers (StyleCop, Meziantou). Warnings are errors — fix at
 the source rather than suppressing.
+
+## Guides
+
+- [C#](docs/style-guides/csharp.md)
+- [Testing and TDD](docs/style-guides/tdd.md)
+- [Console output encoding](docs/style-guides/encoding.md)
+- [Security baseline](docs/style-guides/security.md)
+- [UI design and grading matrix](docs/style-guides/ui-design.md)
+- [Commits and pull requests](docs/style-guides/commits.md)
+- [Review workflow](docs/style-guides/review-workflow.md)
+- [AI assistance](docs/style-guides/ai-assistance-policy.md)
+- [Markdown](docs/style-guides/markdown.md)
+- [YAML](docs/style-guides/yaml.md)
+- [GitHub Actions](docs/style-guides/github-actions.md)
+- [GitHub rulesets](docs/ci/github-rulesets/README.md)
 
 ## Commits and pull requests
 

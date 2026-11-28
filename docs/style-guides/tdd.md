@@ -5,8 +5,11 @@ failing test before the code that makes it pass.
 
 ## Why tests-first is the rule, not a preference
 
-New code must be covered. Enforcement today is Sonar-first, with a ratchet tracked in #37:
+New code must be covered. Enforcement today:
 
+- The **coverage gate** in the `build` workflow fails the run below 100% line
+  coverage. Three class filters leave out code a test host cannot reach: the
+  generated regex internals, the AOT JSON context and the console shim.
 - The **SonarQube quality gate** evaluates new-code conditions and
   **blocks the merge** when it isn't met. Coverage is collected with
   `dotnet-coverage` and reported to SonarCloud on every PR.
