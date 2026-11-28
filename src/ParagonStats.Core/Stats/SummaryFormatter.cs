@@ -1,7 +1,6 @@
 using System.Globalization;
 using System.Text;
 
-using ParagonStats.Core.Parsing;
 using ParagonStats.Core.Sessions;
 
 namespace ParagonStats.Core.Stats;
