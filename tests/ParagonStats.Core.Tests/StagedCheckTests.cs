@@ -18,9 +18,12 @@ public sealed class StagedCheckTests : IDisposable
     [InlineData("check-coverage-exclusions")]
     public void The_commit_hook_runs_the_check_on_the_staged_content(string name)
     {
-        string[] arguments = [.. HookWiringTests.Tasks()
-            .Single(task => string.Equals(task.GetProperty("name").GetString(), name, StringComparison.Ordinal))
-            .GetProperty("args").EnumerateArray().Select(argument => argument.GetString()!)];
+        string[] arguments =
+        [
+            .. HookWiringTests.Tasks()
+                .Single(task => string.Equals(task.GetProperty("name").GetString(), name, StringComparison.Ordinal))
+                .GetProperty("args").EnumerateArray().Select(argument => argument.GetString()!),
+        ];
 
         Assert.Equal(["run", $"scripts/dev/{name}.cs", "--", "--staged"], arguments);
     }
