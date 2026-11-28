@@ -38,9 +38,8 @@ categories). `--watch` follows the live logs while you play and prints rolling
 per-session rates. With no path it uses the saved game location, prompting on
 first launch. Enable in-game logging first: Options > Windows > Chat > Log Chat.
 
-`--help` documents the full surface and `--version` prints the build; both
-answer without reading any logs or config. Exit codes: `0` success, `1` no
-chatlogs found or no game location given, `2` bad usage.
+`--help` documents the full surface, exit codes included, and `--version` prints
+the build; both answer without reading any logs or config.
 
 **Double-clicking it opens a text UI** — a menu, then a live per-character
 readout with an all-boxes total, sized to your terminal window. It attaches to
