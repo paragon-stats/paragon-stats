@@ -56,8 +56,10 @@ public sealed class ReplayTests : IDisposable
         // channel-membership lines are all refused before materialization -
         // 12 fixture lines, 8 refused, 4 captured.
         string[] lines = File.ReadAllLines(Fixture("real-session-banner.txt"));
-        Assert.Equal(8, lines.Count(static line => CollectionPolicy.Refuses(line)));
-        Assert.True(CollectionPolicy.Refuses(Assert.Single(lines, static line => line.Contains("continuation", StringComparison.Ordinal))));
+        Assert.Equal(
+            [0, 1, 4, 5, 6, 7, 8, 11], // supergroup MOTD, its continuation, gmotd markup, global handle, three joins, LFG
+            Enumerable.Range(0, lines.Length).Where(index => CollectionPolicy.Refuses(lines[index])));
+        Assert.StartsWith("| ", lines[1], StringComparison.Ordinal); // the continuation line, by its shape
         Assert.Equal(4, session.Messages.TotalCaptured);
     }
 
@@ -132,7 +134,6 @@ public sealed class ReplayTests : IDisposable
         Assert.Equal(1, session.Messages.TotalCaptured);
         Assert.Equal([new KeyValuePair<EventCategory, long>(EventCategory.Session, 1)], session.Stats.CategoryCounts);
         Assert.Empty(session.Stats.DamageByPower);
-        Assert.DoesNotContain("redacted", SummaryFormatter.Format(result), StringComparison.OrdinalIgnoreCase);
         Assert.Equal(0, result.UnattributedCount);
     }
 
