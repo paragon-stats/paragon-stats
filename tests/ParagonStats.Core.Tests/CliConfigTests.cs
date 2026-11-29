@@ -39,6 +39,15 @@ public sealed class CliConfigTests : IDisposable
     }
 
     [Fact]
+    public void A_config_file_holding_an_unknown_member_reads_as_first_launch()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(ConfigPath)!);
+        File.WriteAllText(ConfigPath, """{"GameRoot":"C:/Games/Homecoming","Extra":1}""");
+
+        Assert.Null(new AppConfigStore(ConfigPath).LoadGameRoot());
+    }
+
+    [Fact]
     public void Store_saves_a_relative_location_as_an_absolute_path()
     {
         // Stored as typed, a relative path resolves against whatever folder the

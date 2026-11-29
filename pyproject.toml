@@ -11,6 +11,10 @@
 # v0.0.0 is the seed tag: 0.x until the deliberate 1.0 (#168, docs/ROADMAP.md).
 allow_zero_version = true
 major_on_zero = false
+# The tagger identity. GitHub shows a tag as Verified only when the signature's key is
+# registered to an account and the tagger email is one of that account's; the release
+# key carries this noreply address as a UID and is registered to the same account.
+commit_author = "paragon-stats release bot <35460307+pkloehn1@users.noreply.github.com>"
 
 [tool.semantic_release.commit_parser_options]
 # The parser only classifies types it is allowed to see; the default set

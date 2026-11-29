@@ -1,76 +1,40 @@
-using System.Globalization;
-
 namespace ParagonStats.Core.Tests;
 
 /// <summary>
-/// The build workflow's coverage gate, run as the workflow runs it: its
-/// PowerShell and its threshold are read out of <c>build.yml</c> and executed
-/// against a report summary, so the test exercises the gate itself rather than
-/// a copy of it.
+/// The build workflow gates line coverage with ReportGenerator's own threshold, which
+/// exits non-zero below it. The tool passes a report with no coverable lines, so the
+/// workflow refuses that case itself (docs/style-guides/security.md, rule 5).
 /// </summary>
-public sealed class CoverageGateTests : IDisposable
+public sealed class CoverageGateTests
 {
-    private readonly string _root = Directory.CreateTempSubdirectory("ps-gate-").FullName;
-
-    public void Dispose() => Directory.Delete(_root, recursive: true);
-
-    [Theory]
-    [InlineData("""{"summary":{}}""", false)] // no coverage figure
-    [InlineData("""{"summary":{"coverablelines":0}}""", false)] // no figure, nothing to cover
-    [InlineData("""{"summary":{"linecoverage":100,"coverablelines":0}}""", false)] // nothing to cover
-    [InlineData("""{"summary":{"linecoverage":99.9,"coverablelines":1000}}""", false)]
-    [InlineData("""{"summary":{"linecoverage":100,"coverablelines":1000}}""", true)]
-    public void The_gate_passes_only_a_report_that_measured_full_line_coverage(string summary, bool passes)
+    [Fact]
+    public void The_report_step_passes_the_full_line_coverage_threshold()
     {
-        bool found = PowerShellInstalled();
-        Assert.SkipUnless(RunsTheGate(found, Environment.GetEnvironmentVariable("CI")), "pwsh (PowerShell 7) is not on the PATH, and the gate's script needs it");
-        Assert.True(found, "pwsh (PowerShell 7) is not on the PATH; in CI the gate's tests must run, not skip");
-        string[] workflow = File.ReadAllLines(Path.Join(DevScripts.RepositoryRoot, ".github", "workflows", "build.yml"));
-        int step = Array.FindIndex(workflow, static line => string.Equals(line.Trim(), "- name: Coverage gate", StringComparison.Ordinal));
-        string minimum = workflow.Skip(step).First(static line => line.TrimStart().StartsWith("MIN_COVERAGE:", StringComparison.Ordinal)).Split('\'')[1];
-        string script = Path.Join(_root, "gate.ps1");
-        File.WriteAllText(script, RunBlock(workflow, step));
-        Directory.CreateDirectory(Path.Join(_root, "coveragereport"));
-        File.WriteAllText(Path.Join(_root, "coveragereport", "Summary.json"), summary);
-        Dictionary<string, string> environment = new(StringComparer.Ordinal) { ["MIN_COVERAGE"] = minimum };
-
-        (int exit, string output, string error) = DevScripts.Run(_root, "pwsh", input: null, environment, "-NoProfile", "-NonInteractive", "-File", script);
-
-        Assert.True(passes == (exit == 0), string.Create(CultureInfo.InvariantCulture, $"exit {exit}: {output}{error}"));
+        // The tool ignores the dash-prefixed spelling without failing, so only the bare argument counts.
+        string threshold = Assert.Single([.. ReportArguments().Where(static argument => argument.StartsWith("minimumCoverageThresholds:", StringComparison.Ordinal))]);
+        Assert.Equal("minimumCoverageThresholds:lineCoverage=100", threshold);
     }
 
-    [Theory]
-    [InlineData(true, null, true)]
-    [InlineData(false, null, false)] // a developer host without pwsh skips, saying why
-    [InlineData(false, "true", true)] // CI runs the gate's tests, so a missing pwsh fails
-    [InlineData(true, "true", true)]
-    [InlineData(false, "TRUE", true)]
-    [InlineData(false, "1", true)]
-    [InlineData(false, "false", false)] // set, but saying no
-    [InlineData(false, "0", false)]
-    [InlineData(false, "", false)]
-    public void The_gate_tests_skip_only_off_ci_and_only_without_pwsh(bool powerShellFound, string? continuousIntegration, bool runs)
+    [Fact]
+    public void The_build_workflow_refuses_a_report_with_no_coverable_lines()
     {
-        Assert.Equal(runs, RunsTheGate(powerShellFound, continuousIntegration));
+        Assert.Contains(Workflow(), static line => !IsComment(line) && line.Contains(".summary.coverablelines)", StringComparison.Ordinal));
     }
 
-    /// <summary>Security rule 5 cites these tests as the gate's proof, so CI may not skip them.</summary>
-    private static bool RunsTheGate(bool powerShellFound, string? continuousIntegration) =>
-        powerShellFound
-        || string.Equals(continuousIntegration, "true", StringComparison.OrdinalIgnoreCase)
-        || string.Equals(continuousIntegration, "1", StringComparison.Ordinal);
+    private static string[] Workflow() =>
+        File.ReadAllLines(Path.Join(DevScripts.RepositoryRoot, ".github", "workflows", "build.yml"));
 
-    private static bool PowerShellInstalled() =>
-        (Environment.GetEnvironmentVariable("PATH") ?? string.Empty)
-            .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
-            .Any(static folder => File.Exists(Path.Join(folder, OperatingSystem.IsWindows() ? "pwsh.exe" : "pwsh")));
-
-    /// <summary>The body of a step's <c>run: |</c> block, dedented.</summary>
-    private static string RunBlock(string[] workflow, int step)
+    /// <summary>The folded lines that follow the reportgenerator command at its own indent, comments excluded.</summary>
+    private static string[] ReportArguments()
     {
-        int start = Array.FindIndex(workflow, step, static line => string.Equals(line.Trim(), "run: |", StringComparison.Ordinal)) + 1;
-        int indent = workflow[start].Length - workflow[start].TrimStart().Length;
-        IEnumerable<string> body = workflow.Skip(start).TakeWhile(line => line.Length == 0 || line.Length - line.TrimStart().Length >= indent);
-        return string.Join('\n', body.Select(line => line.Length == 0 ? line : line[indent..]));
+        string[] workflow = Workflow();
+        int command = Array.FindIndex(workflow, static line => line.TrimStart().StartsWith("dotnet tool run reportgenerator ", StringComparison.Ordinal));
+        Assert.True(command >= 0, "build.yml runs no reportgenerator command");
+        int indent = Indent(workflow[command]);
+        return [.. workflow.Skip(command + 1).TakeWhile(line => Indent(line) == indent && !IsComment(line)).Select(static line => line.Trim())];
     }
+
+    private static int Indent(string line) => line.Length - line.TrimStart().Length;
+
+    private static bool IsComment(string line) => line.TrimStart().StartsWith('#');
 }

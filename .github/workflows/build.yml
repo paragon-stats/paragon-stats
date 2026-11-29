@@ -85,36 +85,33 @@ jobs:
       # Microsoft.Testing.Platform runner; coverlet.collector / OpenCover do not.
       - name: Test with coverage
         run: dotnet tool run dotnet-coverage collect "dotnet test --no-build" -f xml -o coverage.xml
+      # The coverage gate: ReportGenerator exits non-zero below the line-coverage
+      # threshold, and when the report file is missing. Every human-written line;
+      # two class filters, each for generated code: the regex internals and the
+      # AOT JSON context (#37).
       - name: Coverage report
+        id: coverage-report
         run: >
           dotnet tool run reportgenerator -reports:coverage.xml
           -targetdir:coveragereport
           -reporttypes:"MarkdownSummaryGithub;JsonSummary"
           -assemblyfilters:"-*.Tests.dll"
           -classfilters:"-System.Text.RegularExpressions.Generated.*;-ParagonStats.Core.Config.AppConfigContext"
-      # No `if: always()`: coverage measured over a failed test run is partial,
-      # and publishing it invites chasing a number that reflects the failure
-      # rather than the code.
+          minimumCoverageThresholds:lineCoverage=100
+      # Published when the threshold fails too, so the summary shows what is not
+      # covered. Not after a failed test run: coverage measured over it is
+      # partial, and publishing it invites chasing a number that reflects the
+      # failure rather than the code.
       - name: Publish coverage summary
+        if: success() || steps.coverage-report.outcome == 'failure'
         run: if (Test-Path coveragereport/SummaryGithub.md) { Get-Content coveragereport/SummaryGithub.md >> $env:GITHUB_STEP_SUMMARY }
-      - name: Coverage gate
-        env:
-          # Every human-written line. Two class filters, each for generated
-          # code: the regex internals and the AOT JSON context (#37).
-          MIN_COVERAGE: '100'
+      # ReportGenerator passes a report with no coverable lines, an empty file
+      # included. A report that measured nothing is a broken collection, not a
+      # pass (docs/style-guides/security.md, rule 5).
+      - name: Refuse a report that measured nothing
         run: |
-          $s = (Get-Content coveragereport/Summary.json -Raw | ConvertFrom-Json).summary
-          # A report that measured nothing is a broken collection, not a pass
-          # (docs/style-guides/security.md, rule 5).
-          if ($null -eq $s.linecoverage -or -not $s.coverablelines) {
-            Write-Error 'The coverage report has no line-coverage figure or no coverable lines.'
-            exit 1
-          }
-          $cov = [double]$s.linecoverage
-          $min = [double]$env:MIN_COVERAGE
-          Write-Host "Line coverage: $cov% (gate: >= $min%)"
-          if ($cov -lt $min) {
-            Write-Error "Coverage $cov% is below the $min% gate."
+          if (-not (Get-Content coveragereport/Summary.json -Raw | ConvertFrom-Json).summary.coverablelines) {
+            Write-Error 'The coverage report has no coverable lines.'
             exit 1
           }
 
