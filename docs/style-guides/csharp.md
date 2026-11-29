@@ -104,7 +104,12 @@ not ours to edit. CodeQL ignores `paths-ignore` for a language analysed with a b
 so the `codeql` workflow writes its results to disk and
 `scripts/ci/filter-sarif/Program.cs` removes each result whose path has an `obj`
 folder and is not a file git tracks, before the upload. A result in a committed file
-is always kept. The script's `--selftest` runs in the `build` workflow.
+is always kept. The script's `--selftest` runs in the `build` workflow. Neither the
+analyze nor the upload step names a `category`: the upload must land in the
+configuration main already has (`.github/workflows/codeql.yml:analyze/`, the workflow
+path and job name), or code scanning cannot compare a pull request with main and the
+existing alerts never close. The script leaves `automationDetails` as written, and
+`CodeqlWorkflowTests` fails if a `category` is added.
 
 ## Suppressions
 

@@ -38,10 +38,14 @@ jobs:
       - run: dotnet build --no-incremental
       # paths-ignore is ignored for a language analysed with a build, so the results
       # are written to disk, stripped of findings in generated obj/ files that git does
-      # not track, then uploaded under the same category.
+      # not track, then uploaded. No category is named on the analyze or upload step: analyze
+      # then writes the automation id `.github/workflows/codeql.yml:analyze/` into the SARIF,
+      # upload-sarif keeps an id the file already has, and main's alerts sit under that id. A
+      # category would start a new configuration, code scanning could not compare the pull
+      # request with main, and the existing alerts would never close. The job name `analyze`
+      # and this file's path are part of that id.
       - uses: github/codeql-action/analyze@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea  # v4.39.4
         with:
-          category: /language:csharp
           upload: never
           output: ${{ runner.temp }}/codeql-sarif
       - name: Drop generated-file results
@@ -55,4 +59,3 @@ jobs:
       - uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea  # v4.39.4
         with:
           sarif_file: ${{ runner.temp }}/codeql-sarif
-          category: /language:csharp

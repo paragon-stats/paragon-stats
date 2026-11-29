@@ -157,6 +157,8 @@ static string CheckRewrite(string root, Action<bool, string> check)
         ["runs"] = new JsonArray(new JsonObject
         {
             ["tool"] = new JsonObject { ["driver"] = new JsonObject { ["name"] = "CodeQL" } },
+            ["automationDetails"] = new JsonObject { ["id"] = ".github/workflows/codeql.yml:analyze/" },
+            ["properties"] = new JsonObject { ["semmle.formatSpecifier"] = "2.1.0" },
             ["artifacts"] = new JsonArray(new JsonObject { ["location"] = new JsonObject { ["uri"] = "a" } }),
             [resultsKey] = results,
         }),
@@ -169,6 +171,8 @@ static string CheckRewrite(string root, Action<bool, string> check)
     check(code == 0, "rewrite: exit 0");
     check(kept.SequenceEqual(["src/Foo/Objects.cs", "src/objects/Thing.cs", "src/Foo/obj", committedUnderObj, authored, null]), "rewrite: kept results");
     check(JsonNode.DeepEquals(written["tool"], JsonNode.Parse("""{"driver":{"name":"CodeQL"}}""")), "rewrite: tool untouched");
+    check(JsonNode.DeepEquals(written["automationDetails"], JsonNode.Parse("""{"id":".github/workflows/codeql.yml:analyze/"}""")), "rewrite: automationDetails untouched");
+    check(JsonNode.DeepEquals(written["properties"], JsonNode.Parse("""{"semmle.formatSpecifier":"2.1.0"}""")), "rewrite: properties untouched");
     check(JsonNode.DeepEquals(written["artifacts"], JsonNode.Parse("""[{"location":{"uri":"a"}}]""")), "rewrite: artifacts untouched");
     check(
         printed.SequenceEqual(
