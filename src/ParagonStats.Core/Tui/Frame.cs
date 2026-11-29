@@ -1,5 +1,7 @@
 using System.Text;
 
+using ParagonStats.Core.Stats;
+
 namespace ParagonStats.Core.Tui;
 
 /// <summary>
@@ -55,7 +57,7 @@ public sealed class Frame
         int skipped = start - column;
         for (int index = skipped; index < text.Length && start + index - skipped < Width; index++)
         {
-            _cells[(row * Width) + start + index - skipped] = Printable(text[index]);
+            _cells[(row * Width) + start + index - skipped] = ConsoleText.Printable(text[index]);
         }
     }
 
@@ -109,15 +111,6 @@ public sealed class Frame
 
         return builder.Append(Escape).Append("[J").ToString();
     }
-
-    /// <summary>
-    /// Console output stays printable ASCII (docs/style-guides/encoding.md).
-    /// Enforced here rather than trusted to every screen, because Core sits
-    /// outside check-encoding's scanned roots - a box-drawing character would
-    /// otherwise pass the hook and CI and surface as mojibake on a legacy code
-    /// page.
-    /// </summary>
-    private static char Printable(char symbol) => symbol is >= ' ' and <= '~' ? symbol : '?';
 
     private string RowText(int row) => new(_cells, row * Width, Width);
 }

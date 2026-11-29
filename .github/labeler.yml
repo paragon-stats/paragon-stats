@@ -15,4 +15,4 @@
       - any-glob-to-any-file: ["docs/**", "**/*.md"]
 "area/build":
   - changed-files:
-      - any-glob-to-any-file: ["**/*.csproj", "Directory.*.props", "global.json", "dotnet.config"]
+      - any-glob-to-any-file: ["**/*.csproj", "Directory.*.props", "global.json"]

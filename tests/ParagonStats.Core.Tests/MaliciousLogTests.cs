@@ -39,7 +39,7 @@ public sealed class MaliciousLogTests : IDisposable
         string bait = "You hit " + string.Concat(Enumerable.Repeat("a with your ", 150_000)) + " for 1 points of X damage";
 
         Stopwatch clock = Stopwatch.StartNew();
-        Assert.True(LineParser.TryParse(new LogLine(new DateTime(2026, 9, 1, 12, 0, 0), bait), out LogEvent parsed));
+        Assert.True(LineParser.TryParse(new LogLine(new DateTime(2026, 9, 1, 12, 0, 0, DateTimeKind.Unspecified), bait), out LogEvent parsed));
         Assert.IsType<UncategorizedLine>(parsed);
         Assert.True(clock.Elapsed < TimeSpan.FromSeconds(30), $"parsing took {clock.Elapsed}");
     }
@@ -53,7 +53,7 @@ public sealed class MaliciousLogTests : IDisposable
     [InlineData("You hit Foe with your Power for 99999999999999999999999999999999 points of Fire damage.")]
     public void Numbers_too_large_to_be_real_do_not_overflow_the_fold(string payload)
     {
-        Assert.True(LineParser.TryParse(new LogLine(new DateTime(2026, 9, 1, 12, 0, 0), payload), out LogEvent parsed));
+        Assert.True(LineParser.TryParse(new LogLine(new DateTime(2026, 9, 1, 12, 0, 0, DateTimeKind.Unspecified), payload), out LogEvent parsed));
         Assert.IsType<UncategorizedLine>(parsed);
 
         SessionStats stats = new();
@@ -187,7 +187,8 @@ public sealed class MaliciousLogTests : IDisposable
         CharacterSession session = Assert.Single(result.Sessions);
 
         Assert.Equal(2, session.Messages.TotalCaptured); // banner + reward, nothing else
-        Assert.DoesNotContain(session.Messages.Messages, message => message.Payload.Contains("SECRET", StringComparison.Ordinal));
+        Assert.Equal(2, session.Stats.CategoryCounts.Values.Sum()); // no refused line became an event
+        Assert.DoesNotContain(session.Stats.DamageByPower.Keys, static power => power.Contains("SECRET", StringComparison.Ordinal));
         Assert.DoesNotContain("SECRET", SummaryFormatter.Format(result), StringComparison.Ordinal);
         Assert.Equal(0, result.UnattributedCount); // refused lines are not even counted
     }

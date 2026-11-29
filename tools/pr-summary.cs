@@ -11,7 +11,7 @@
 // <!-- auto-summary:start/end --> markers in the PR body via `gh`.
 // CI tooling, not shipped product code: exempt this one helper from the
 // solution-wide StyleCop/Meziantou analyzers + warnings-as-errors (which target
-// product code). It is not part of ParagonStats.sln, so build/format never see it.
+// product code). It is not part of ParagonStats.slnx, so build/format never see it.
 #:property TreatWarningsAsErrors=false
 #:property EnforceCodeStyleInBuild=false
 #:property RunAnalyzers=false

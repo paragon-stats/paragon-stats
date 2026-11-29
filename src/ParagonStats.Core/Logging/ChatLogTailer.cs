@@ -13,9 +13,11 @@ namespace ParagonStats.Core.Logging;
 /// verdict is re-asked on every character, so a refused line stops being
 /// buffered at the first character that proves it refused (a chat line at its
 /// leading bracket - before any sender name arrives) and is never a string.
-/// Refused characters are overwritten, and every buffer this class owns - raw
-/// bytes, decoded chars, the classification window, the partial line - is
-/// scrubbed at the end of each poll (even a failing one) and on Dispose.
+/// The raw bytes, decoded chars and classification window are scrubbed at the
+/// end of each poll (even a failing one) and on Dispose. The partial line is
+/// overwritten whenever a line leaves it - handed on, refused, drained or
+/// dropped - and on Dispose; between polls it holds only the one line whose
+/// end has not arrived yet.
 /// A memory dump of this process does not carry player communications; what
 /// it can carry is stated in <see cref="CollectionPolicy"/>.
 /// </summary>
@@ -130,7 +132,7 @@ public sealed class ChatLogTailer : IDisposable
             }
 
             string line = _partial.ToString();
-            _partial.Clear();
+            Erase();
             return line;
         }
         finally
@@ -141,11 +143,12 @@ public sealed class ChatLogTailer : IDisposable
 
     public void Dispose()
     {
-        _stream.Dispose();
+        // Scrubbed first, so a stream that throws on close cannot skip it.
         Erase();
         Array.Clear(_bytes);
         Array.Clear(_chars);
         Array.Clear(_window);
+        _stream.Dispose();
     }
 
     private static FileStream Open(string path) =>
@@ -195,7 +198,7 @@ public sealed class ChatLogTailer : IDisposable
             if (_partial.Length > 0 && Classify(complete: true) == CollectionVerdict.Collect)
             {
                 lines.Add(_partial.ToString());
-                _partial.Clear();
+                Erase();
             }
             else
             {
@@ -243,7 +246,7 @@ public sealed class ChatLogTailer : IDisposable
         return CollectionPolicy.Classify(_window.AsSpan(0, length), complete || _partial.Length >= _window.Length);
     }
 
-    /// <summary>Overwrite before clearing so refused chars do not linger in the builder's chunks.</summary>
+    /// <summary>Overwrite before clearing so no line's chars linger in the builder's chunks.</summary>
     private void Erase()
     {
         for (int i = 0; i < _partial.Length; i++)

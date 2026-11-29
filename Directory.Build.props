@@ -13,7 +13,6 @@
   <PropertyGroup>
     <Authors>paragon-stats contributors</Authors>
     <Copyright>Copyright (c) 2026 paragon-stats contributors</Copyright>
-    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
   </PropertyGroup>
 
   <!--

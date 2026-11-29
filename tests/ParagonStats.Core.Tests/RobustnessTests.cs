@@ -124,7 +124,7 @@ public sealed class RobustnessTests : IDisposable
 
         Assert.Equal(2, result.Sessions.Count);
         Assert.Equal(10, result.Sessions[0].Stats.Experience);
-        Assert.Equal(new DateTime(2024, 5, 12, 8, 5, 0), result.Sessions[0].LastSeen);
+        Assert.Equal(new DateTime(2024, 5, 12, 8, 5, 0, DateTimeKind.Unspecified), result.Sessions[0].LastSeen);
         Assert.Equal(1, result.UnattributedCount);
         Assert.Equal("Luna", result.Sessions[1].Character);
         Assert.Equal(30, result.Sessions[1].Stats.Experience);
@@ -164,7 +164,7 @@ public sealed class RobustnessTests : IDisposable
         Assert.Equal(0, result.UnattributedCount);
         Assert.Equal("Luna", result.Sessions[1].Character);
         Assert.Equal(20, result.Sessions[1].Stats.Experience);
-        Assert.Equal(new DateTime(2026, 8, 31, 9, 0, 0), result.Sessions[1].Start);
+        Assert.Equal(new DateTime(2026, 8, 31, 9, 0, 0, DateTimeKind.Unspecified), result.Sessions[1].Start);
     }
 
     [Fact]
@@ -185,7 +185,7 @@ public sealed class RobustnessTests : IDisposable
         CharacterSession session = Assert.Single(result.Sessions);
         Assert.Equal("Luna", session.Character);
         Assert.Equal(22, session.Stats.Experience);
-        Assert.Equal(new DateTime(2026, 8, 31, 9, 30, 0), session.Start);
+        Assert.Equal(new DateTime(2026, 8, 31, 9, 30, 0, DateTimeKind.Unspecified), session.Start);
         Assert.Equal(1, result.UnattributedCount);
     }
 
@@ -207,7 +207,7 @@ public sealed class RobustnessTests : IDisposable
         // PRIME, the pulse-opened SPARK sliver, and the banner-opened SPARK session.
         Assert.Equal(3, result.Sessions.Count);
         Assert.Equal(10, result.Sessions[0].Stats.Experience);
-        Assert.Equal(new DateTime(2026, 8, 31, 20, 0, 55), result.Sessions[0].LastSeen);
+        Assert.Equal(new DateTime(2026, 8, 31, 20, 0, 55, DateTimeKind.Unspecified), result.Sessions[0].LastSeen);
         Assert.Equal("Laser - SPARK", result.Sessions[1].Character);
         Assert.Equal("Laser - SPARK", result.Sessions[2].Character);
         Assert.Equal(20, result.Sessions[2].Stats.Experience);
@@ -278,25 +278,23 @@ public sealed class RobustnessTests : IDisposable
     [Fact]
     public void Pseudopet_prefix_applies_to_damage_only()
     {
-        Assert.True(LineParser.TryParse(new LogLine(new DateTime(2024, 5, 12, 8, 0, 0), "Fire Imp:  You have defeated Council Blaster"), out LogEvent parsed));
+        Assert.True(LineParser.TryParse(new LogLine(new DateTime(2024, 5, 12, 8, 0, 0, DateTimeKind.Unspecified), "Fire Imp:  You have defeated Council Blaster"), out LogEvent parsed));
         Assert.IsType<UncategorizedLine>(parsed); // never credited to the player
     }
 
     [Fact]
-    public void Message_log_ring_drops_oldest_beyond_capacity()
+    public void Message_log_counts_every_line_past_the_old_ring_capacity()
     {
+        // The log once held the text of its last 10,000 lines and dropped the
+        // oldest; it now holds none, so the count is all there is to bound,
+        // and it must stay true past that old capacity.
         MessageLog log = new();
-        for (int i = 0; i <= MessageLog.Capacity; i++)
+        for (int i = 0; i <= 10_000; i++)
         {
-            log.Add(new DateTime(2024, 5, 12, 8, 0, 0), EventCategory.Uncategorized, string.Create(CultureInfo.InvariantCulture, $"line {i}"));
+            log.Add(string.Create(CultureInfo.InvariantCulture, $"line {i}"));
         }
 
-        Assert.Equal(MessageLog.Capacity, log.Messages.Count);
-        Assert.Equal(MessageLog.Capacity + 1, log.TotalCaptured);
-
-        // The OLDEST entry is the one dropped: "line 0" gone, newest retained.
-        Assert.Equal("line 1", log.Messages.First().Payload);
-        Assert.Equal(string.Create(CultureInfo.InvariantCulture, $"line {MessageLog.Capacity}"), log.Messages.Last().Payload);
+        Assert.Equal(10_001, log.TotalCaptured);
     }
 
     [Fact]

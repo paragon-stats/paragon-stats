@@ -24,9 +24,20 @@ a console.
 ## Enforced
 
 `scripts/dev/check-encoding.cs` (Husky pre-commit + CI) fails on any non-ASCII
-**character** in `.cs`, `.py`, `.sh` and `.ps1` files under `scripts/` and
+**character** in `.cs`, `.sh` and `.ps1` files under `scripts/` and
 `src/ParagonStats.Cli/`. A leading UTF-8 BOM is ignored. Docs and other prose are
 not scanned.
 
 It does not scan `src/ParagonStats.Core/`, where the help text, the summaries and the
-text UI are written, so console output from Core is ASCII by review only.
+text UI are written. Core enforces the rule at run time instead: `CliRunner.Run`
+wraps the output and error writers in one filter (`ConsoleText.Filter`) that turns
+every character outside printable ASCII into `?`, tabs included. A carriage return or
+line feed survives only where the command means a line break: the terminator a
+`WriteLine` adds, and the breaks in output the command composes itself and writes
+with `Write`, which is the summary. Inside a `WriteLine` value they become `?`, so a
+path, an option or a configured location cannot overwrite a line or forge one; the
+summary filters every external field, line breaks included, where it is
+interpolated. The text UI, which writes its own escape sequences to the raw writer,
+filters every cell it draws through the same character rule (`Frame`). Non-ASCII in
+Core's source strings therefore reaches the console as `?`, not as mojibake; review
+still keeps it out of the source, and keeps external text out of `Write` calls.

@@ -102,11 +102,23 @@ What it means for the message cache:
   channel join and leave lines, lines without a timestamp) are refused by
   `CollectionPolicy` before their text is stored, and the per-session message cache
   refuses them again.
-- The cache still holds up to 10,000 lines per session with the text of every
-  collected line, uncategorized lines included, although only tests read that text.
-  It is to hold only the line categories a metric or report reads, and a test is to
-  prove that a log containing communication-channel lines leaves none of their text
-  in memory.
+- After a line is parsed, neither the full line nor any communication text is held.
+  What stays is what the statistics need: counts, and the parsed events with the
+  game data extracted from a line (power, target and character names, amounts).
+- The message cache keeps only a count of the collected lines. Lines that arrive on
+  an account before a character is identified are held as parsed events and their
+  times, up to 20,000 per account; an uncategorized line is held as its category
+  alone.
+- The reader scrubs its line buffer whenever a line leaves it; between reads it
+  holds only the one line whose end has not arrived yet, and the batch of newly
+  read lines it returns is released once they are parsed.
+- Tests walk every object the session tracker and the reader reference, through
+  their fields and through the targets of any delegate, and read strings, char
+  arrays, string builders, char memory, and byte arrays as UTF-8 or UTF-16; they find
+  no full line. A control proves the walk finds a line held in each of those forms,
+  in a closure, and in a cleared string builder. Statics, stacks and memory nothing
+  references any more are outside the walk. The statistics are the
+  same whether the identity arrives before or after the lines it claims.
 
 The session files (PS-24, PS-25) hold only derived figures, never chat text.
 
@@ -147,7 +159,7 @@ the published binary today; "v2 graphical" is what the graphical UI must reach.
 | PS-25 | Session summary export | The build engine can compare a session with a build's goals | Each session is written as one JSON file with a schema version field, the session's identity, totals, rates and per-power figures, through source-generated JSON; the file holds no chat text; `homecoming-build-companion` reads it; the build engine's v1 exit gates take their measurements from it, so it is a dependency of that product's v1.0.0; TBD - needs a decision (the exact field list, written when the feature is built) | not started | required | #230 (export half) |
 | PS-26 | Choose a theme | The player picks the look | A built-in theme is chosen by name with an option or a setting | not started | required | — |
 | PS-27 | Add a theme from a file | The player adds a look without a new release | A theme file in the configuration folder, in the format in [the UI guide](style-guides/ui-design.md), is offered by name; a file that cannot be read or fails the contrast check is refused with an error and the default theme is used | not started | required | — |
-| PS-28 | No communication text held | The player can trust that nothing other players typed is kept | A log full of communication-channel lines leaves none of their text in memory, on screen or in any file; only the line categories a metric or report reads are held | in the binary (refused before storage); cache limited to the needed categories: not started | required | — |
+| PS-28 | No communication text held | The player can trust that nothing other players typed is kept | A log full of communication-channel lines leaves none of their text in memory, on screen or in any file; only the line categories a metric or report reads are held | in the binary: communication lines refused before storage; after parsing no full line is held, only counts and parsed events with the game data the statistics need | required | — |
 | PS-29 | Mouse in the terminal UI | The player can click instead of pressing keys | A click selects a menu entry, sorts by a column or focuses a row; a terminal without mouse support keeps working by keyboard, and the terminal is left as it was found | not started | n/a (terminal only) | #247 |
 | PS-30 | A release the player can trust | The player runs the binary that was tested, and its numbers are the verified ones | The downloaded asset matches the release digest and is signed; it runs on a machine with no SDK; the metrics are read out of the published binary against the captured logs; the export format round-trips across releases | partly: the published binary is checked in CI; the rest: not started | required | #11, #37, #168, #240, #243 |
 | PS-31 | Market value of drops | The player knows what a session's drops are worth on the market | TBD - needs a decision (from the vault's auction data) | later, not 1.0 | TBD - needs a decision | — |

@@ -230,6 +230,9 @@ Expect(
 var missing = Run(Path.Combine("no", "such", "directory"));
 Expect("missing path exits 1", missing.Code == 1, $"exit {missing.Code}");
 
+var watchFile = Run("--watch", Directory.EnumerateFiles(fixtures, "chatlog*.txt", SearchOption.AllDirectories).First());
+Expect("--watch with a file exits 2", watchFile.Code == 2, $"exit {watchFile.Code}, stderr: {watchFile.Err.Trim()}");
+
 // The text UI, driven through the published binary. Without the force switch
 // this is unprovable: redirected output falls back to the batch summary, which
 // is the path that was already covered while the interactive one shipped

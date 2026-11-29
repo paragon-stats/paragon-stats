@@ -87,6 +87,16 @@ public static class CliRunner
         ArgumentNullException.ThrowIfNull(error);
         ArgumentNullException.ThrowIfNull(env);
 
+        // Every line the command writes passes the one console filter by
+        // construction. The text UI alone gets the raw writer: it paints with
+        // escape sequences, and Frame filters every cell it is given.
+        using TextWriter filteredOutput = ConsoleText.Filter(output);
+        using TextWriter filteredError = ConsoleText.Filter(error);
+        return Command(args, filteredOutput, filteredError, env, terminal: output);
+    }
+
+    private static int Command(IReadOnlyList<string> args, TextWriter output, TextWriter error, CliEnvironment env, TextWriter terminal)
+    {
         int? answered = Preflight(args, output, error);
         if (answered is not null)
         {
@@ -107,7 +117,7 @@ public static class CliRunner
             if (watch)
             {
                 Fail(error, "--watch needs a directory, not a file");
-                return 1;
+                return 2;
             }
 
             Banner(output, target);
@@ -126,7 +136,7 @@ public static class CliRunner
         // what the golden flows check.
         if (target is null && !watch && env.Interactive)
         {
-            return Interactive(accounts, output, env);
+            return Interactive(accounts, terminal, env);
         }
 
         Banner(output, accounts);
@@ -238,7 +248,7 @@ public static class CliRunner
             string? resolved = AppConfigStore.ResolveAccountsDir(target);
             if (resolved is not null)
             {
-                Save(store, target, output);
+                Save(store, target, error);
             }
 
             return resolved ?? target;
@@ -269,7 +279,7 @@ public static class CliRunner
 
         if (!string.Equals(root, saved, StringComparison.Ordinal))
         {
-            Save(store, root!, output);
+            Save(store, root!, error);
         }
 
         return accounts;
@@ -346,11 +356,11 @@ public static class CliRunner
         return 0;
     }
 
-    private static void Save(AppConfigStore store, string gameRoot, TextWriter output)
+    private static void Save(AppConfigStore store, string gameRoot, TextWriter error)
     {
         if (!store.TrySaveGameRoot(gameRoot))
         {
-            output.WriteLine("warning: could not save the game location; you will be prompted again next launch");
+            Fail(error, "warning: could not save the game location; you will be prompted again next launch");
         }
     }
 

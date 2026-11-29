@@ -1,3 +1,6 @@
+using System.Globalization;
+using System.Text;
+
 using ParagonStats.Core.Config;
 using ParagonStats.Core.Stats;
 
@@ -33,6 +36,145 @@ public sealed class CliConfigTests : IDisposable
 
         File.WriteAllText(ConfigPath, "{not json");
         Assert.Null(store.LoadGameRoot()); // malformed = first launch, never throws
+    }
+
+    [Fact]
+    public void Store_saves_a_relative_location_as_an_absolute_path()
+    {
+        // Stored as typed, a relative path resolves against whatever folder the
+        // next run happens to start in.
+        AppConfigStore store = new(ConfigPath);
+
+        Assert.True(store.TrySaveGameRoot(Path.Join("relative", "game")));
+
+        string? saved = store.LoadGameRoot();
+        Assert.True(Path.IsPathFullyQualified(saved!), saved);
+        Assert.Equal(Path.GetFullPath(Path.Join("relative", "game")), saved);
+    }
+
+    [Fact]
+    public void A_failed_save_leaves_the_previous_file_intact()
+    {
+        AppConfigStore store = new(ConfigPath);
+        Assert.True(store.TrySaveGameRoot(@"C:\Games\Previous"));
+
+        // The new content cannot be written: a directory sits where this save's
+        // temporary file goes. A save that wrote the target in place would have
+        // replaced the previous location (or, interrupted, truncated it). The
+        // directory is not the save's own, so it is left alone.
+        string temporary = ConfigPath + ".fixed.tmp";
+        Directory.CreateDirectory(temporary);
+        Assert.False(new AppConfigStore(ConfigPath, () => temporary).TrySaveGameRoot(@"C:\Games\Lost"));
+        Assert.Equal(@"C:\Games\Previous", store.LoadGameRoot());
+        Assert.True(Directory.Exists(temporary));
+        Directory.Delete(temporary);
+
+        // The new content is written but cannot be moved over a target that a
+        // reader holds open: the previous file is whole, and the temporary file
+        // is not left beside it.
+        using (new FileStream(ConfigPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            Assert.False(store.TrySaveGameRoot(@"C:\Games\Lost"));
+        }
+
+        Assert.Equal(@"C:\Games\Previous", store.LoadGameRoot());
+        Assert.Equal([ConfigPath], Directory.GetFiles(Path.GetDirectoryName(ConfigPath)!));
+    }
+
+    [Fact]
+    public void A_save_whose_temporary_file_cannot_be_removed_still_reports_failure_rather_than_throwing()
+    {
+        AppConfigStore store = new(ConfigPath);
+        Assert.True(store.TrySaveGameRoot(@"C:\Games\Previous"));
+
+        // Another process (a scanner, say) holds a file at the name this save
+        // would use. The save must still answer false, so the run warns and goes
+        // on, and it must not delete a file it did not create.
+        string temporary = ConfigPath + ".fixed.tmp";
+        File.WriteAllText(temporary, string.Empty);
+        using (new FileStream(temporary, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+        {
+            Assert.False(new AppConfigStore(ConfigPath, () => temporary).TrySaveGameRoot(@"C:\Games\Lost"));
+        }
+
+        Assert.Equal(@"C:\Games\Previous", store.LoadGameRoot());
+        Assert.True(File.Exists(temporary));
+    }
+
+    [Fact]
+    public void A_read_only_leftover_never_blocks_a_save()
+    {
+        // The fixed name an earlier build used, and this store's own pattern,
+        // both read-only: each save writes a name of its own, so neither is in
+        // the way.
+        Directory.CreateDirectory(Path.GetDirectoryName(ConfigPath)!);
+        string[] leftovers = [ConfigPath + ".tmp", ConfigPath + ".1-fresh.tmp"];
+        foreach (string leftover in leftovers)
+        {
+            File.WriteAllText(leftover, "{}");
+            File.SetAttributes(leftover, FileAttributes.ReadOnly);
+        }
+
+        AppConfigStore store = new(ConfigPath);
+        Assert.True(store.TrySaveGameRoot(@"C:\Games\First"));
+        Assert.True(store.TrySaveGameRoot(@"C:\Games\Second"));
+        Assert.Equal(@"C:\Games\Second", store.LoadGameRoot());
+
+        foreach (string leftover in leftovers)
+        {
+            File.SetAttributes(leftover, FileAttributes.Normal);
+        }
+    }
+
+    [Fact]
+    public void A_successful_save_sweeps_old_leftovers_and_leaves_fresh_ones_and_its_result_never_depends_on_the_sweep()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(ConfigPath)!);
+        string old = ConfigPath + ".1-" + Guid.NewGuid().ToString("N") + ".tmp";
+        string held = ConfigPath + ".2-" + Guid.NewGuid().ToString("N") + ".tmp";
+        string fresh = ConfigPath + ".3-" + Guid.NewGuid().ToString("N") + ".tmp";
+        string foreign = ConfigPath + ".backup.tmp"; // matches the folder pattern, but not a name this store writes
+        foreach (string leftover in new[] { old, held, fresh, foreign })
+        {
+            File.WriteAllText(leftover, "{}");
+        }
+
+        File.SetAttributes(old, FileAttributes.ReadOnly);
+        File.SetLastWriteTimeUtc(old, DateTime.UtcNow.AddHours(-2));
+        File.SetLastWriteTimeUtc(held, DateTime.UtcNow.AddHours(-2));
+        File.SetLastWriteTimeUtc(foreign, DateTime.UtcNow.AddHours(-2));
+
+        // One old leftover cannot be deleted: the save still succeeds.
+        using (new FileStream(held, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            Assert.True(new AppConfigStore(ConfigPath).TrySaveGameRoot(@"C:\Games\Swept"));
+        }
+
+        Assert.False(File.Exists(old)); // old, read-only: swept
+        Assert.True(File.Exists(held)); // old but held: left, the save unaffected
+        Assert.True(File.Exists(fresh)); // possibly a rival run's live file: never touched
+        Assert.True(File.Exists(foreign)); // old, but not the store's own: never touched
+        Assert.Equal(@"C:\Games\Swept", new AppConfigStore(ConfigPath).LoadGameRoot());
+
+        // A sweep that cannot even list the folder is ignored too.
+        AppConfigStore.SweepStaleTemporaries(Path.Join(_root, "gone", "config.json"));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("C:\\Games\0Homecoming")]
+    public void A_location_the_path_apis_reject_fails_the_save_and_leaves_no_file(string gameRoot)
+    {
+        Assert.False(new AppConfigStore(ConfigPath).TrySaveGameRoot(gameRoot));
+        Assert.False(Directory.Exists(Path.GetDirectoryName(ConfigPath)!)); // not even the folder
+    }
+
+    [Fact]
+    public void A_configuration_path_without_a_folder_fails_the_save_rather_than_throwing()
+    {
+        // PARAGON_STATS_CONFIG=config.json reaches the store as given.
+        Assert.False(new AppConfigStore("config.json").TrySaveGameRoot(@"C:\Games\Homecoming"));
+        Assert.False(File.Exists("config.json"));
     }
 
     [Fact]
@@ -253,8 +395,10 @@ public sealed class CliConfigTests : IDisposable
         using StringWriter output = new();
         using StringWriter error = new();
 
-        Assert.Equal(1, CliRunner.Run(["--watch", file], output, error, new CliEnvironment { ConfigPath = ConfigPath }));
+        // A file target for --watch is bad usage (exit 2), not "no chatlogs" (exit 1).
+        Assert.Equal(2, CliRunner.Run(["--watch", file], output, error, new CliEnvironment { ConfigPath = ConfigPath }));
         Assert.Contains("--watch needs a directory", error.ToString(), StringComparison.Ordinal);
+        Assert.Empty(output.ToString());
 
         Assert.Equal(2, CliRunner.Run(["a", "b"], output, error, new CliEnvironment { ConfigPath = ConfigPath }));
         Assert.Contains("usage:", error.ToString(), StringComparison.Ordinal);
@@ -443,6 +587,138 @@ public sealed class CliConfigTests : IDisposable
     }
 
     [Fact]
+    public void The_console_filter_passes_line_endings_and_replaces_everything_else_unprintable()
+    {
+        using StringWriter inner = new();
+        using TextWriter filtered = ConsoleText.Filter(inner);
+
+        filtered.Write("caf\u00e9\t");
+        filtered.Write('\u2014');
+        filtered.WriteLine("ok");
+        filtered.Write(['x', '\u00ff'], 0, 2);
+
+        // A written line is one line: a break inside it is not the writer's own.
+        filtered.WriteLine("reading x\rFAKE\nline");
+
+        // Composed multi-line output (the summary) keeps the breaks it intends.
+        filtered.Write("one\ntwo\r\n");
+        filtered.Flush();
+
+        Assert.Equal("caf???ok" + Environment.NewLine + "x?" + "reading x?FAKE?line" + Environment.NewLine + "one\ntwo\r\n", inner.ToString());
+        Assert.Equal(inner.Encoding, filtered.Encoding);
+    }
+
+    [Fact]
+    public void The_console_filter_makes_one_inner_write_per_call_and_keeps_the_inner_line_ending()
+    {
+        using CountingWriter inner = new() { NewLine = "\n" };
+        using TextWriter filtered = ConsoleText.Filter(inner);
+
+        filtered.Write("caf\u00e9");
+        filtered.Write(['a', '\u00ff', 'b'], 1, 2);
+        filtered.Write("span\t".AsSpan());
+        filtered.WriteLine("line");
+        filtered.WriteLine("span".AsSpan());
+        filtered.WriteLine();
+        filtered.WriteLine('\r');
+        char[] pair = ['a', '\n']; // an array, so the char[] overload runs rather than the span one
+        filtered.WriteLine(pair);
+        filtered.WriteLine(['-', 'b', '\r'], 1, 2);
+        filtered.Write('\n');
+        filtered.Write("\U0001F600"); // a surrogate pair is two unprintable chars
+
+        Assert.Equal("\n", filtered.NewLine);
+        Assert.Equal("caf??bspan?line\nspan\n\n?\na?\nb?\n\n??", inner.ToString());
+        Assert.Equal(0, inner.CharWrites);
+    }
+
+    [Fact]
+    public void The_console_filter_treats_a_string_builder_line_like_any_other_line()
+    {
+        using CountingWriter inner = new() { NewLine = "\n" };
+        using TextWriter filtered = ConsoleText.Filter(inner);
+
+        filtered.WriteLine(new StringBuilder("a\rb"));
+        filtered.Write(new StringBuilder("e\nf")); // composed output keeps its breaks
+
+        Assert.Equal("a?b\ne\nf", inner.ToString());
+        Assert.Equal(0, inner.CharWrites);
+    }
+
+    [Fact]
+    public async Task The_console_filter_treats_an_async_string_builder_line_like_any_other_line()
+    {
+        await using CountingWriter inner = new() { NewLine = "\n" };
+        await using TextWriter filtered = ConsoleText.Filter(inner);
+
+        await filtered.WriteLineAsync(new StringBuilder("c\nd"), TestContext.Current.CancellationToken);
+        await filtered.WriteLineAsync((StringBuilder?)null, TestContext.Current.CancellationToken);
+
+        Assert.Equal("c?d\n\n", inner.ToString());
+        Assert.Equal(0, inner.CharWrites);
+    }
+
+    [Fact]
+    public void A_non_ascii_path_reaches_the_banner_errors_and_prompts_as_printable_ascii()
+    {
+        // docs/style-guides/encoding.md: everything written to a console is
+        // printable ASCII, and a path is the one thing the user types into it.
+        string game = GameRoot("H\u00e9ros");
+        using StringWriter banner = new();
+        using StringWriter bannerError = new();
+        Assert.Equal(0, CliRunner.Run([game], banner, bannerError, new CliEnvironment { ConfigPath = ConfigPath }));
+        Assert.Contains("H?ros", banner.ToString(), StringComparison.Ordinal);
+
+        using StringWriter failure = new();
+        using StringWriter failureError = new();
+        Assert.Equal(1, CliRunner.Run([Path.Join(_root, "n\u00e9ant")], failure, failureError, new CliEnvironment { ConfigPath = ConfigPath }));
+        Assert.Contains("n?ant", failureError.ToString(), StringComparison.Ordinal);
+
+        new AppConfigStore(ConfigPath).TrySaveGameRoot(Path.Join(_root, "d\u00e9plac\u00e9"));
+        using StringWriter prompt = new();
+        using StringWriter promptError = new();
+        Assert.Equal(1, CliRunner.Run([], prompt, promptError, new CliEnvironment { ConfigPath = ConfigPath }));
+        Assert.Contains("d?plac?", prompt.ToString(), StringComparison.Ordinal);
+
+        foreach (string text in new[] { banner.ToString(), bannerError.ToString(), failure.ToString(), failureError.ToString(), prompt.ToString(), promptError.ToString() })
+        {
+            Assert.All(text, static symbol => Assert.True(symbol is (>= ' ' and <= '~') or '\r' or '\n', $"U+{(int)symbol:X4}"));
+        }
+    }
+
+    [Theory]
+    [InlineData("\r")]
+    [InlineData("\n")]
+    public void A_line_break_inside_a_path_or_option_never_reaches_the_console(string lineBreak)
+    {
+        // A carriage return would overwrite the line on screen and a line feed
+        // would forge a new one. Windows refuses both in a file name, so no real
+        // directory carries one into the banner; the option, the not-found error
+        // and a configured location can.
+        string forged = "x" + lineBreak + "FAKE";
+        using StringWriter optionOutput = new();
+        using StringWriter optionError = new();
+        Assert.Equal(2, CliRunner.Run(["--" + forged], optionOutput, optionError, new CliEnvironment { ConfigPath = ConfigPath }));
+        Assert.Contains("unknown option: --x?FAKE", optionError.ToString(), StringComparison.Ordinal);
+
+        using StringWriter missingOutput = new();
+        using StringWriter missingError = new();
+        Assert.Equal(1, CliRunner.Run([Path.Join(_root, forged)], missingOutput, missingError, new CliEnvironment { ConfigPath = ConfigPath }));
+        Assert.Contains("x?FAKE", missingError.ToString(), StringComparison.Ordinal);
+
+        new AppConfigStore(ConfigPath).TrySaveGameRoot(Path.Join(_root, forged));
+        using StringWriter prompt = new();
+        using StringWriter promptError = new();
+        Assert.Equal(1, CliRunner.Run([], prompt, promptError, new CliEnvironment { ConfigPath = ConfigPath }));
+        Assert.Contains("x?FAKE)", prompt.ToString(), StringComparison.Ordinal);
+
+        foreach (string text in new[] { optionOutput.ToString(), optionError.ToString(), missingOutput.ToString(), missingError.ToString(), prompt.ToString(), promptError.ToString() })
+        {
+            Assert.All(text.Split(Environment.NewLine), static line => Assert.False(line.Contains('\r', StringComparison.Ordinal) || line.Contains('\n', StringComparison.Ordinal), line));
+        }
+    }
+
+    [Fact]
     public void Unwritable_config_location_warns_and_continues()
     {
         string blocker = Path.Join(_root, "blocker");
@@ -457,6 +733,24 @@ public sealed class CliConfigTests : IDisposable
         int exit = CliRunner.Run([game], output, error, new CliEnvironment { ConfigPath = configPath });
 
         Assert.Equal(0, exit); // the replay still runs
-        Assert.Contains("could not save the game location", output.ToString(), StringComparison.Ordinal);
+        Assert.Contains("could not save the game location", error.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("could not save", output.ToString(), StringComparison.Ordinal);
+    }
+
+    /// <summary>Counts single-character writes: on a console each can be a separate write.</summary>
+    private sealed class CountingWriter : StringWriter
+    {
+        public CountingWriter()
+            : base(CultureInfo.InvariantCulture)
+        {
+        }
+
+        public int CharWrites { get; private set; }
+
+        public override void Write(char value)
+        {
+            CharWrites++;
+            base.Write(value);
+        }
     }
 }

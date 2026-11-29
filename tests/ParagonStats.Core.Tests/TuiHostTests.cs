@@ -1,4 +1,3 @@
-using ParagonStats.Core.Sessions;
 using ParagonStats.Core.Stats;
 using ParagonStats.Core.Tui;
 

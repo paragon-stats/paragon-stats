@@ -1,7 +1,6 @@
 using System.Globalization;
 using System.Text;
 
-using ParagonStats.Core.Parsing;
 using ParagonStats.Core.Sessions;
 
 namespace ParagonStats.Core.Stats;
@@ -21,7 +20,7 @@ public static class SummaryFormatter
                 span = TimeSpan.Zero; // naive local timestamps can run backwards (DST)
             }
 
-            builder.AppendLine(CultureInfo.InvariantCulture, $"{Ascii(session.Character)} ({Ascii(session.Account)}) {session.Start:yyyy-MM-dd HH:mm} +{(int)span.TotalHours:00}:{span.Minutes:00}:{span.Seconds:00}");
+            builder.AppendLine(CultureInfo.InvariantCulture, $"{ConsoleText.Printable(session.Character)} ({ConsoleText.Printable(session.Account)}) {session.Start:yyyy-MM-dd HH:mm} +{(int)span.TotalHours:00}:{span.Minutes:00}:{span.Seconds:00}");
             builder.AppendLine(CultureInfo.InvariantCulture, $"  damage {session.Stats.TotalDamage:0.##} | defeats {session.Stats.Defeats} | xp {session.Stats.Experience} | inf {session.Stats.Influence} | activations {session.Stats.Activations} | tickets {session.Stats.Tickets} | market +{session.Stats.MarketIncome}/-{session.Stats.MarketSpent}");
             builder.AppendLine(CultureInfo.InvariantCulture, $"  rates/hr: damage {Rate(session.Stats.TotalDamage, span)} | defeats {Rate(session.Stats.Defeats, span)} | xp {Rate(session.Stats.Experience, span)} | inf {Rate(session.Stats.Influence, span)} | activations {Rate(session.Stats.Activations, span)} | tickets {Rate(session.Stats.Tickets, span)}");
             string categories = string.Join(
@@ -46,7 +45,7 @@ public static class SummaryFormatter
 
         foreach (string skipped in result.SkippedFiles)
         {
-            builder.AppendLine(CultureInfo.InvariantCulture, $"skipped (unreadable): {Ascii(skipped)}");
+            builder.AppendLine(CultureInfo.InvariantCulture, $"skipped (unreadable): {ConsoleText.Printable(skipped)}");
         }
 
         return builder.ToString();
@@ -62,7 +61,7 @@ public static class SummaryFormatter
         MetricSnapshot tickets = MetricSnapshot.Compute(session.Stats.Tickets, span);
         return string.Create(
             CultureInfo.InvariantCulture,
-            $"[{session.LastSeen:HH:mm:ss}] {Ascii(session.Character)}: xp {xp.Value:0} ({xp.PerHour:0}/hr) | inf {inf.Value:0} ({inf.PerHour:0}/hr) | tickets {tickets.Value:0} ({tickets.PerHour:0}/hr)");
+            $"[{session.LastSeen:HH:mm:ss}] {ConsoleText.Printable(session.Character)}: xp {xp.Value:0} ({xp.PerHour:0}/hr) | inf {inf.Value:0} ({inf.PerHour:0}/hr) | tickets {tickets.Value:0} ({tickets.PerHour:0}/hr)");
     }
 
     /// <summary>
@@ -91,14 +90,6 @@ public static class SummaryFormatter
         return string.Create(
             CultureInfo.InvariantCulture,
             $"[all {sessions.Count} boxes] xp {xp:0} ({xpRate:0}/hr) | inf {inf:0} ({infRate:0}/hr) | tickets {tickets:0} ({ticketRate:0}/hr)");
-    }
-
-    /// <summary>Console output stays printable ASCII (docs/style-guides/encoding.md); names may not be.</summary>
-    private static string Ascii(string text)
-    {
-        return text.All(static symbol => symbol >= ' ' && symbol <= '~')
-            ? text
-            : string.Concat(text.Select(static symbol => symbol >= ' ' && symbol <= '~' ? symbol : '?'));
     }
 
     private static string Rate(decimal value, TimeSpan window) =>

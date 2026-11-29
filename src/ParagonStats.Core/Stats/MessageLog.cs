@@ -3,39 +3,30 @@ using ParagonStats.Core.Parsing;
 namespace ParagonStats.Core.Stats;
 
 /// <summary>
-/// Bounded in-memory capture of parsed lines (#128): the live tier. The log
-/// files on disk remain the durable source of truth, so overflow drops the
-/// oldest entries; <see cref="TotalCaptured"/> keeps the true count.
+/// The per-session count of collected lines (#128). It keeps the count and
+/// never the text: the report reads only the count, and a line held in memory
+/// that nothing reads is exposure with no purpose (#335).
 /// </summary>
 public sealed class MessageLog
 {
-    public const int Capacity = 10_000;
-
-    private readonly Queue<CapturedMessage> _messages = new();
-
     public long TotalCaptured { get; private set; }
 
-    public IReadOnlyCollection<CapturedMessage> Messages => _messages;
-
-    public void Add(DateTime timestamp, EventCategory category, string payload)
+    public void Add(string payload)
     {
         ArgumentNullException.ThrowIfNull(payload);
 
         // Defense in depth: the reader and the parser both refuse
-        // communication lines, so nothing should arrive here - but this is
-        // the only place a payload is retained for the process lifetime, so
-        // it refuses too rather than trusting the gates upstream.
+        // communication lines, so nothing should arrive here - but the count
+        // must never include one, so it refuses too rather than trusting the
+        // gates upstream.
         if (CollectionPolicy.RefusesPayload(payload))
         {
             return;
         }
 
-        if (_messages.Count == Capacity)
-        {
-            _messages.Dequeue();
-        }
-
-        _messages.Enqueue(new CapturedMessage(timestamp, category, payload));
-        TotalCaptured++;
+        AddAdmitted();
     }
+
+    /// <summary>Counts a line whose payload the policy already admitted, for a caller that no longer holds it.</summary>
+    internal void AddAdmitted() => TotalCaptured++;
 }

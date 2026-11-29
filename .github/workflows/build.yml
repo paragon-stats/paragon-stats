@@ -44,6 +44,10 @@ jobs:
       # would have silently disabled the check entirely.
       - name: Check console output encoding
         run: dotnet run scripts/dev/check-encoding.cs
+      # The commit hook runs it on staged content, which a commit made without
+      # the hooks never passed through.
+      - name: Check the coverage exclusion lists agree
+        run: dotnet run scripts/dev/check-coverage-exclusions.cs
       - run: dotnet format --verify-no-changes --severity error --no-restore
       - run: dotnet build --no-restore
       # A notice, not a gate: the collector prefers an older runtime where the
@@ -79,9 +83,11 @@ jobs:
           MIN_COVERAGE: '100'
         run: |
           $s = (Get-Content coveragereport/Summary.json -Raw | ConvertFrom-Json).summary
-          if ($null -eq $s.linecoverage -or $s.coverablelines -eq 0) {
-            Write-Host '::notice::No production code to cover yet — coverage gate passes (bootstrap).'
-            exit 0
+          # A report that measured nothing is a broken collection, not a pass
+          # (docs/style-guides/security.md, rule 5).
+          if ($null -eq $s.linecoverage -or -not $s.coverablelines) {
+            Write-Error 'The coverage report has no line-coverage figure or no coverable lines.'
+            exit 1
           }
           $cov = [double]$s.linecoverage
           $min = [double]$env:MIN_COVERAGE
