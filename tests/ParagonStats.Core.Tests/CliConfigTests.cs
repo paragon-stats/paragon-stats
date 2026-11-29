@@ -613,16 +613,28 @@ public sealed class CliConfigTests : IDisposable
     }
 
     [Fact]
-    public async Task The_console_filter_treats_a_string_builder_line_like_any_other_line()
+    public void The_console_filter_treats_a_string_builder_line_like_any_other_line()
     {
         using CountingWriter inner = new() { NewLine = "\n" };
         using TextWriter filtered = ConsoleText.Filter(inner);
 
         filtered.WriteLine(new StringBuilder("a\rb"));
-        await filtered.WriteLineAsync(new StringBuilder("c\nd"), TestContext.Current.CancellationToken);
         filtered.Write(new StringBuilder("e\nf")); // composed output keeps its breaks
 
-        Assert.Equal("a?b\nc?d\ne\nf", inner.ToString());
+        Assert.Equal("a?b\ne\nf", inner.ToString());
+        Assert.Equal(0, inner.CharWrites);
+    }
+
+    [Fact]
+    public async Task The_console_filter_treats_an_async_string_builder_line_like_any_other_line()
+    {
+        await using CountingWriter inner = new() { NewLine = "\n" };
+        await using TextWriter filtered = ConsoleText.Filter(inner);
+
+        await filtered.WriteLineAsync(new StringBuilder("c\nd"), TestContext.Current.CancellationToken);
+        await filtered.WriteLineAsync((StringBuilder?)null, TestContext.Current.CancellationToken);
+
+        Assert.Equal("c?d\n\n", inner.ToString());
         Assert.Equal(0, inner.CharWrites);
     }
 

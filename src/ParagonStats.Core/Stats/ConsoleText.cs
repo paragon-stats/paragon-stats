@@ -97,12 +97,8 @@ public static class ConsoleText
 
         public override void WriteLine(StringBuilder? value) => WriteLine(value?.ToString());
 
-        public override Task WriteLineAsync(StringBuilder? value, CancellationToken cancellationToken = default)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            WriteLine(value);
-            return Task.CompletedTask;
-        }
+        public override Task WriteLineAsync(StringBuilder? value, CancellationToken cancellationToken = default) =>
+            _inner.WriteAsync(Map((value?.ToString()).AsSpan(), keepLineBreaks: false, NewLine).AsMemory(), cancellationToken);
 
         public override void WriteLine(ReadOnlySpan<char> buffer) => _inner.Write(Map(buffer, keepLineBreaks: false, NewLine));
 
