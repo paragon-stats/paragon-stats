@@ -61,12 +61,9 @@ internal static class HeldText
 
         if (current is Delegate method)
         {
-            foreach (Delegate single in method.GetInvocationList())
+            foreach (object target in method.GetInvocationList().Select(static single => single.Target).OfType<object>())
             {
-                if (single.Target is { } target)
-                {
-                    yield return target;
-                }
+                yield return target;
             }
 
             yield break;
@@ -77,12 +74,9 @@ internal static class HeldText
             // An array of numbers or chars was read whole above.
             if (!type.GetElementType()!.IsPrimitive)
             {
-                foreach (object? item in array)
+                foreach (object item in array.OfType<object>())
                 {
-                    if (item is not null)
-                    {
-                        yield return item;
-                    }
+                    yield return item;
                 }
             }
 
@@ -91,12 +85,13 @@ internal static class HeldText
 
         for (Type? level = type; level is not null; level = level.BaseType)
         {
-            foreach (FieldInfo field in level.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
+            IEnumerable<object> values = level.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)
+                .Where(static field => !field.FieldType.IsPointer && !field.FieldType.IsByRefLike)
+                .Select(field => field.GetValue(current))
+                .OfType<object>();
+            foreach (object value in values)
             {
-                if (!field.FieldType.IsPointer && !field.FieldType.IsByRefLike && field.GetValue(current) is { } value)
-                {
-                    yield return value;
-                }
+                yield return value;
             }
         }
     }
