@@ -47,9 +47,12 @@ public static class ConsoleText
     }
 
     /// <summary>
-    /// One inner write per call, never one per character: on an auto-flushed
-    /// console each write is a system call. Does not own the inner writer:
-    /// disposing this one leaves it open.
+    /// One inner write per call that writes text - a string, a char, a char
+    /// array, a span or a string builder - never one per character: on an
+    /// auto-flushed console each write is a system call. The base class's other
+    /// overloads (numbers, booleans, objects, format strings) end in the text
+    /// overloads below, a value and its terminator possibly as two writes.
+    /// Does not own the inner writer: disposing this one leaves it open.
     /// </summary>
     private sealed class FilteringWriter : TextWriter
     {
@@ -87,6 +90,19 @@ public static class ConsoleText
         }
 
         public override void WriteLine(string? value) => WriteLine(value.AsSpan());
+
+        // The base class writes a builder chunk by chunk through Write, which
+        // keeps line breaks: a builder line must be one line like any other.
+        public override void Write(StringBuilder? value) => Write(value?.ToString());
+
+        public override void WriteLine(StringBuilder? value) => WriteLine(value?.ToString());
+
+        public override Task WriteLineAsync(StringBuilder? value, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            WriteLine(value);
+            return Task.CompletedTask;
+        }
 
         public override void WriteLine(ReadOnlySpan<char> buffer) => _inner.Write(Map(buffer, keepLineBreaks: false, NewLine));
 

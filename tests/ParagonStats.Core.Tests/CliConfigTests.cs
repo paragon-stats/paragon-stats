@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 
 using ParagonStats.Core.Config;
 using ParagonStats.Core.Stats;
@@ -593,8 +594,8 @@ public sealed class CliConfigTests : IDisposable
         using CountingWriter inner = new() { NewLine = "\n" };
         using TextWriter filtered = ConsoleText.Filter(inner);
 
-        filtered.Write("café");
-        filtered.Write(['a', 'ÿ', 'b'], 1, 2);
+        filtered.Write("caf\u00e9");
+        filtered.Write(['a', '\u00ff', 'b'], 1, 2);
         filtered.Write("span\t".AsSpan());
         filtered.WriteLine("line");
         filtered.WriteLine("span".AsSpan());
@@ -608,6 +609,20 @@ public sealed class CliConfigTests : IDisposable
 
         Assert.Equal("\n", filtered.NewLine);
         Assert.Equal("caf??bspan?line\nspan\n\n?\na?\nb?\n\n??", inner.ToString());
+        Assert.Equal(0, inner.CharWrites);
+    }
+
+    [Fact]
+    public async Task The_console_filter_treats_a_string_builder_line_like_any_other_line()
+    {
+        using CountingWriter inner = new() { NewLine = "\n" };
+        using TextWriter filtered = ConsoleText.Filter(inner);
+
+        filtered.WriteLine(new StringBuilder("a\rb"));
+        await filtered.WriteLineAsync(new StringBuilder("c\nd"), TestContext.Current.CancellationToken);
+        filtered.Write(new StringBuilder("e\nf")); // composed output keeps its breaks
+
+        Assert.Equal("a?b\nc?d\ne\nf", inner.ToString());
         Assert.Equal(0, inner.CharWrites);
     }
 
