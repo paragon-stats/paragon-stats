@@ -1,14 +1,9 @@
 # C# style guide
 
 The enforced source of truth is [`.editorconfig`](../../.editorconfig) plus the
-StyleCop, Meziantou and SonarAnalyzer.CSharp analyzers, with **warnings treated as
-errors**. Run `dotnet format` before committing. This page documents only what isn't
-obvious from the config.
-
-SonarAnalyzer.CSharp runs in every project through `Directory.Build.props`. The root
-`.editorconfig` raises the 348 rules of the SonarQube Cloud profile "Sonar way
-comprehensive" to warning, so a Sonar finding fails `dotnet build` before it reaches
-the server. Rules outside the profile keep the package default, which is off.
+StyleCop and Meziantou analyzers, with **warnings treated as errors**. Run
+`dotnet format` before committing. This page documents only what isn't obvious from
+the config.
 
 ## Conventions
 
@@ -59,12 +54,8 @@ publish step in `release.yml`). Keep
 ## Patterns code scanning rejects
 
 CodeQL runs `security-and-quality` on every pull request, and the ruleset blocks a
-pull request that adds an alert. The Sonar rules in the local build report most of
-these patterns first: `S3267` the filtering loop, `S2930` the undisposed local,
-`S1905` the redundant cast, `S1244` float equality, `S1854` the useless assignment,
-`S108` the empty block, `S1643` concatenation in a loop and `S1066` the nested `if`.
-`cs/path-combine` and `cs/linq/missed-select` are review only until CI. Write the
-second form.
+pull request that adds an alert. No analyzer in the local build reports these
+patterns, so they are review only until CI. Write the second form.
 
 - **Filtering inside a loop** (`cs/linq/missed-where`, `cs/linq/missed-select`):
   a `foreach` whose body is an `if` that selects or skips elements, or starts with
@@ -131,6 +122,30 @@ When two enforced rules conflict at one site, the code is restructured, by
 extracting a method or writing a switch expression, until both pass. Neither rule
 is dropped or weakened.
 
+### Sonar findings
+
+The Sonar rules run only in the SonarQube Cloud analysis of a pull request; the
+local build has no Sonar analyzer, because its package is under a source-available
+license ([CONTRIBUTING](../../CONTRIBUTING.md) allows none). A Sonar finding is
+fixed in code on that pull request, never accepted on the server. Write to these
+rules:
+
+- No `foreach` whose body only filters or only maps (`S3267`): use `Where`,
+  `OfType<T>()` or `Select`.
+- Combine an `if` whose whole body is another `if` (`S1066`).
+- An `if`/`else` that assigns one variable becomes a conditional expression
+  (`S3240`).
+- No useless assignment or unused local (`S1854`, `S1481`).
+- Catch the exception the call throws, never `Exception` (`S2221`).
+- Dispose every disposable (`S2930`); no cast to a type the value already has
+  (`S1905`).
+- No condition that is always true or always false (`S2589`, `S2583`).
+- No `==` or `!=` on a `float` or `double` (`S1244`).
+- Keep the overloads of a method together (`S4136`), and move a private method
+  that only a nested type calls into that type (`S3398`).
+- Give every `DateTime` its `DateTimeKind` (`S6562`).
+- No condition mixing more than three `&&` or `||` operators (`S1067`).
+
 ### The one exception
 
 The Windows console calls that switch on escape-sequence support,
@@ -165,4 +180,4 @@ yet removed; each row is later work, and no entry is added to them.
 | `-classfilters` `System.Text.RegularExpressions.Generated.*` and `ParagonStats.Core.Config.AppConfigContext`; `sonar.coverage.exclusions` `**/AppConfigContext.cs` | `build.yml`, `sonar.yml` | Generated code | A file filter on generated `*.g.cs` files in place of the class filters |
 | `sonar.coverage.exclusions` `**/Program.cs` | `sonar.yml` | The CLI entry point is outside the coverage report | A test that runs the entry point under coverage |
 | `sonar.coverage.exclusions` `scripts/**` | `sonar.yml` | The scripts run outside the solution and have no coverage report | Coverage for the scripts, or moving their logic into tested code |
-| `#:property RunAnalyzers=false`, `TreatWarningsAsErrors=false`, `EnforceCodeStyleInBuild=false` | the seven scripts in `scripts/dev/` and `tools/pr-summary.cs` | With the analyzers on, 13 findings remain that need a decision: `MA0048` in all eight, whose hyphenated file names cannot match the `Program` type top-level statements declare; `S4036` on the PATH lookup of `git`, `docker` and `pwsh`; `S5443` on Super-Linter's default container workspace `/tmp/lint` | Renaming each script to `<name>/Program.cs`, the shape `scripts/ci/filter-sarif` uses, and resolving the `S4036` and `S5443` findings |
+| `#:property RunAnalyzers=false`, `TreatWarningsAsErrors=false`, `EnforceCodeStyleInBuild=false` | the seven scripts in `scripts/dev/` and `tools/pr-summary.cs` | With the analyzers on, `MA0048` remains in all eight: their hyphenated file names cannot match the `Program` type top-level statements declare | Renaming each script to `<name>/Program.cs`, the shape `scripts/ci/filter-sarif` uses |
