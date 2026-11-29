@@ -218,20 +218,27 @@ public sealed class CollectionPolicyTests : IDisposable
     public void The_held_text_walk_finds_a_payload_in_every_form_it_claims_to_check()
     {
         // The control for the proofs above and below: a walk that could not
-        // find text would pass them all.
+        // find text would pass them all. Each holder names the form the walk
+        // must report, so deleting one branch of the recognition fails here even
+        // where the same text is also reachable through the holder's fields.
         const string payload = "You gain 10 experience.";
-        object[] holders =
+        string captured = "prefix " + payload;
+        StringBuilder cleared = new(payload);
+        cleared.Clear(); // length zero, characters still in its buffer: the tailer's old residue
+        (object Holder, string Form)[] holders =
         [
-            new List<object> { "prefix " + payload },
-            new Tuple<char[]>(payload.ToCharArray()),
-            new StringBuilder(payload),
-            new Tuple<ReadOnlyMemory<char>>(payload.AsMemory()),
-            new Tuple<Memory<char>>(payload.ToCharArray().AsMemory()),
-            new Tuple<byte[]>(Encoding.UTF8.GetBytes(payload)),
-            new Tuple<byte[]>(Encoding.Unicode.GetBytes(payload)),
+            (new List<object> { "prefix " + payload }, "String"),
+            (new Tuple<char[]>(payload.ToCharArray()), "Char[]"),
+            (new StringBuilder(payload), "StringBuilder"),
+            (new Tuple<ReadOnlyMemory<char>>(payload.AsMemory()), "ReadOnlyMemory`1"),
+            (new Tuple<Memory<char>>(payload.ToCharArray().AsMemory()), "Memory`1"),
+            (new Tuple<byte[]>(Encoding.UTF8.GetBytes(payload)), "Byte[]"),
+            (new Tuple<byte[]>(Encoding.Unicode.GetBytes(payload)), "Byte[]"),
+            (new Tuple<Func<string>>(() => captured), "String"), // text captured by a closure
+            (cleared, "Char[]"),
         ];
 
-        Assert.All(holders, holder => Assert.NotEmpty(HeldText.Find(holder, [payload])));
+        Assert.All(holders, entry => Assert.Contains($"{entry.Form} holds \"{payload}\"", HeldText.Find(entry.Holder, [payload]), StringComparer.Ordinal));
         Assert.Empty(HeldText.Find(new Tuple<string>("You gain 20 experience."), [payload]));
     }
 

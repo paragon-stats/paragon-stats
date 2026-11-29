@@ -7,8 +7,10 @@ namespace ParagonStats.Core.Tests;
 /// Walks every object reachable from a root through its instance fields and
 /// reports each place that holds one of the given payloads as text: a string, a
 /// char array, a string builder, a char memory, or a byte array carrying the
-/// payload in UTF-8 or UTF-16. Reflection metadata and delegates are not
-/// walked; they hold code, not data.
+/// payload in UTF-8 or UTF-16. A delegate is walked through its targets, so
+/// text a closure captured is found; reflection metadata is not walked, as it
+/// holds code, not data. Text held only by statics, on a stack or in memory no
+/// object references any more is outside what this can see.
 /// </summary>
 internal static class HeldText
 {
@@ -20,7 +22,7 @@ internal static class HeldText
         while (pending.TryPop(out object? current))
         {
             Type type = current.GetType();
-            if (type.IsPrimitive || type.IsEnum || current is MemberInfo or Delegate or Assembly or Module || !seen.Add(current))
+            if (type.IsPrimitive || type.IsEnum || current is MemberInfo or Assembly or Module || !seen.Add(current))
             {
                 continue;
             }
@@ -54,6 +56,19 @@ internal static class HeldText
     {
         if (current is string)
         {
+            yield break;
+        }
+
+        if (current is Delegate method)
+        {
+            foreach (Delegate single in method.GetInvocationList())
+            {
+                if (single.Target is { } target)
+                {
+                    yield return target;
+                }
+            }
+
             yield break;
         }
 

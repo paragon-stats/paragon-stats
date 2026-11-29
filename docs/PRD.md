@@ -112,9 +112,12 @@ What it means for the message cache:
 - The reader scrubs its line buffer whenever a line leaves it; between reads it
   holds only the one line whose end has not arrived yet, and the batch of newly
   read lines it returns is released once they are parsed.
-- Tests walk everything the session tracker and the reader hold, as strings, char
-  and byte arrays, string builders and char memory, and find no full line; a control
-  proves the walk finds a line held in each of those forms. The statistics are the
+- Tests walk every object the session tracker and the reader reference, through
+  their fields and through the targets of any delegate, and read strings, char
+  arrays, string builders, char memory, and byte arrays as UTF-8 or UTF-16; they find
+  no full line. A control proves the walk finds a line held in each of those forms,
+  in a closure, and in a cleared string builder. Statics, stacks and memory nothing
+  references any more are outside the walk. The statistics are the
   same whether the identity arrives before or after the lines it claims.
 
 The session files (PS-24, PS-25) hold only derived figures, never chat text.
