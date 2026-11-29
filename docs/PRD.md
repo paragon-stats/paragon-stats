@@ -39,7 +39,9 @@ original — concept only.
 | **2.0** | The Avalonia graphical UI at parity with the feature inventory, plus anything deliberately added |
 | **3.0** | The in-game overlay |
 
-Between 1.0 and 2.0 sits the suite database milestone (see [Suite](#suite)).
+The local database ships in 1.0 (PS-32). Between 1.0 and 2.0 sits the Suite database
+milestone, which holds only the suite-wide management of characters, inventory and
+builds across both products (see [Suite](#suite)).
 
 The terminal release comes first and complete, and the graphical UI is measured
 against it. The maintainer's reason: "The alternative is mixing too much between TUI
@@ -76,18 +78,19 @@ data against the build goals and targets."
 - **The export format**: one JSON file per session, carrying a schema version field,
   with the session's identity, totals, rates and per-power figures, written with the
   source-generated JSON the product already uses. Each finished session is written as
-  its file into a sessions folder beside the configuration file. The same file is
-  session history in 1.0 and the build engine's input: one format.
+  its file into a sessions folder beside the configuration file. The file is the
+  interchange file the build engine reads (#230).
 - **The export is a dependency of the build engine's v1.0.0**: its v1 exit gates
   (the in-game captures) take their measurements from this session export (PS-25),
   so the export ships before paragon-stats' own 1.0 gates.
-- **The suite database** comes after both products' v1 releases and before the
-  graphical 2.0. In the maintainer's words: "Remember that there's a deliverable to
-  load the log data to a sqlite database or other lightweight solution to progress
-  these individual tools to a suite to manage characters, inventory, and builds."
-  Until then 1.0 is file-based: past sessions and the export are files.
-  #230 is split along that line: its export half (PS-24, PS-25) is 1.0, and its
-  database half belongs to the suite database milestone.
+- **The local database is in 1.0** (PS-32, #334). In the maintainer's words: "Bring
+  SQLite into paragon-stats 1.0". It holds each session and the facts learned about
+  each character, updated when the logs show a change, "so that it doesn't need to be
+  re-derived again". Session history and comparison (PS-24) read it. The export file
+  (PS-25) is still written for every session.
+- **Suite-wide management** of characters, inventory and builds across both products
+  is the Suite database milestone, after both products' v1 releases and before the
+  graphical 2.0. Only that management is there; the local database is in 1.0.
 
 ## Chat-log privacy
 
@@ -120,7 +123,8 @@ What it means for the message cache:
   references any more are outside the walk. The statistics are the
   same whether the identity arrives before or after the lines it claims.
 
-The session files (PS-24, PS-25) hold only derived figures, never chat text.
+The local database (PS-32) and the session files (PS-25) hold only derived figures and
+character facts, never chat text.
 
 The [collection policy](../README.md#collection-policy) and the
 [security baseline](style-guides/security.md) (rule 8) state what is enforced today.
@@ -138,47 +142,57 @@ the published binary today; "v2 graphical" is what the graphical UI must reach.
 | PS-04 | Interactive launch | A player who double-clicks the tool reaches live statistics without typing a command | Launching with no arguments on a real terminal opens a menu, a live per-character view and a help view; the view follows the window size; quitting leaves the terminal usable | in the binary | required | #213, #241 |
 | PS-05 | Multibox view | The multiboxer sees each client's numbers apart and the combined total | Two or more accounts logged in at once give one line per character and one combined line whose totals equal the sum of the per-character lines; the displayed stream can be selected | in the binary (per-character and combined lines); selecting a stream: not started | required | #213, #241 |
 | PS-06 | Session identity | Statistics are credited to the right account, character and session | A login banner or the self-only heartbeat opens a session; the next trigger, 30 minutes of silence or client exit closes it; earnings that arrive before any character is identified are reported as unattributed, with their value | in the binary | required | — |
-| PS-07 | Character affiliation and server | The player knows each character's affiliation and server | TBD - needs a decision (which log lines carry them, if any) | not started | required | #227 |
+| PS-07 | Character affiliation and server | The player knows each character's side, alignment and server | The side (hero, villain or Praetorian) is taken from the currency word in the log's reward lines; the server and the exact alignment are not in the log, and are stored (PS-32) once known from another source; a stored fact is updated when the logs show a change | not started: reward lines are read for influence and infamy, but the word is not kept, and Praetorian reward lines are not recognised | required | #227 |
 | PS-08 | Quiet-client warning | The player learns that a running client is not being logged | When more game clients run than there are logs being read, for long enough to rule out a login screen, a warning names both counts and says to enable chat logging | in the binary | required | — |
 | PS-09 | Help, version and exit codes | The player can learn the whole command surface from the tool itself | `--help` and `--version` answer without reading logs or configuration; an unknown option or a second path fails as bad usage; exit codes are as `--help` states | in the binary | required | #243 |
 | PS-10 | Experience earned and rate | The player knows the experience earned, in total and per hour | Per session: total experience and experience per hour, matching the sum of the log's experience lines over the session's elapsed time | in the binary | required | #86 |
-| PS-11 | Experience to next level | The player knows how much experience the next level needs | TBD - needs a decision (where the level and its threshold come from) | not started | required | #87 |
-| PS-12 | Estimated time to level | The player knows how long the next level will take at the current rate | Remaining experience (PS-11) divided by the session's experience rate | not started | required | #88 |
+| PS-11 | Experience to next level | The player knows how much experience the next level needs | Shown as unknown until a level-up line has been seen for the character; after one, the next level's threshold from a shipped table of experience per level, less the experience lines read since that line | not started: no level-up line is recognised and no table of experience per level ships | required | #87 |
+| PS-12 | Estimated time to level | The player knows how long the next level will take at the current rate | Shown as unknown until a level-up line has been seen for the character; after one, remaining experience (PS-11) divided by the session's experience rate | not started | required | #88 |
 | PS-13 | Influence earned and rate | The player knows the influence or infamy earned from play, in total and per hour | Per session: influence or infamy from the log's reward lines, total and per hour; market money is never folded into it | in the binary | required | #90 |
 | PS-14 | Defeats | The player knows how many enemies they and their team defeated, and how fast | Per session: the character's own defeats, total and per hour; team defeats counted apart | in the binary (own defeats); team defeats: parsed but not reported | required | #96 |
-| PS-15 | Damage and raw DPS | The player knows the damage dealt and the damage rate | Per session: total damage, and damage per hour and per second over elapsed time | in the binary (total and per hour); per second: not started | required | issue: to be opened |
+| PS-15 | Damage and raw DPS | The player knows the damage dealt and the damage rate | Per session: total damage, and two damage rates: total damage over the session's elapsed time (per hour and per second), and total damage over time in combat (per second), where a fight ends after a quiet gap whose length is a setting | in the binary (total, and per hour over elapsed time); per second and time in combat: not started | required | #331 |
 | PS-16 | Total damage per power | The player knows which power dealt how much damage, damage over time included | Per session and per power, with pseudopet damage under its source: the sum of that power's damage lines | parsed but not reported | required | #100 |
-| PS-17 | Damage per activation per power | The player knows the average damage each power deals | Per power: its damage divided by its activations, and its average damage per hit | parsed but not reported | required | #99; per activation: issue to be opened |
-| PS-18 | Procs per minute | The player knows how often procs fire | TBD - needs a decision (how a proc's damage line is told apart) | not started | required | issue: to be opened |
-| PS-19 | Session timer | The player knows how long each session has run | Per session: start time and elapsed time; every rate divides by this elapsed time | in the binary | required | #127 |
+| PS-17 | Damage per activation per power | The player knows the average damage each power deals | Per power: its total damage over its activation lines, and its average damage per hit | parsed but not reported: activations are counted for the session as a whole, not per power | required | #99, #332 |
+| PS-18 | Procs | The player knows how often procs fire and which power fires them | A damage line that names a "Chance for" enhancement as its source counts as a proc, not as a power; each proc is attributed to the power that triggered it; per session, each proc is shown per minute and per use of that power, with its enhancement set name taken from the build engine's game data; how the triggering power is identified, by timing and target, is still to be confirmed against captured logs | not started | required | #333 |
+| PS-19 | Session timer | The player knows how long each session has run | Per session: start time and elapsed time; every rate divides by this elapsed time unless its row names another span (PS-15) | in the binary | required | #127 |
 | PS-20 | Architect tickets | The farmer knows the tickets earned, in total and per hour | Per session: tickets, total and per hour, kept apart from influence | in the binary | required | #92 |
-| PS-21 | Market income and spend | The player knows what the market paid and cost | Per session: money from sales and money paid, as the logs record them, never folded into combat rates | in the binary | required | — |
+| PS-21 | Market income and spend | The player knows what the market paid and cost | Per session: money from sales and money paid, as the logs record them, never folded into combat rates; which lines carry market money is still to be confirmed against captured logs | in the binary: sale and payment lines that name the Consignment House or the Black Market | required | — |
 | PS-22 | Farm-map rollups | The farmer knows which map earns the most per active minute | TBD - needs a decision (map against AE arc identity, visit counting, ticket-cap losses; see #225) | parsed but not reported | required | #225 |
-| PS-23 | Survivability | The player knows how well a character survives | Per session: damage taken, healing received, deaths, and time spent near defeat, which is time below 25% of maximum health by default, adjustable in the configuration | not started | required | #108, #109, #112, #120, #121 |
-| PS-24 | Session history and comparison | The build tester can keep past sessions and compare them | Each finished session is written as its export file (PS-25) into a sessions folder beside the configuration file; history and comparison read those files; a kept session can be shown beside another, with the difference in each metric | not started | required | #230 (export half) |
-| PS-25 | Session summary export | The build engine can compare a session with a build's goals | Each session is written as one JSON file with a schema version field, the session's identity, totals, rates and per-power figures, through source-generated JSON; the file holds no chat text; `homecoming-build-companion` reads it; the build engine's v1 exit gates take their measurements from it, so it is a dependency of that product's v1.0.0; TBD - needs a decision (the exact field list, written when the feature is built) | not started | required | #230 (export half) |
+| PS-23 | Survivability | The player knows how well a character survives | Per session: damage taken, healing received, the character's own deaths, and absorb and the enemy miss rate (PS-36); deaths are counted from the log's first-person defeat line, which is still to be confirmed against captured logs | not started | required | #108, #109, #112, #120, #340 |
+| PS-24 | Session history and comparison | The build tester can keep past sessions and compare them | History and comparison read the sessions stored in the local database (PS-32); a kept session can be shown beside another, with the difference in each metric | not started | required | #230, #334 |
+| PS-25 | Session summary export | The build engine can compare a session with a build's goals | Each finished session is written as one JSON file, with a schema version field, the session's identity, totals, rates and per-power figures, through source-generated JSON, into a sessions folder beside the configuration file; the file holds no chat text; `homecoming-build-companion` reads it; the build engine's v1 exit gates take their measurements from it, so it is a dependency of that product's v1.0.0; TBD - needs a decision (the exact field list, written when the feature is built) | not started | required | #230 |
 | PS-26 | Choose a theme | The player picks the look | A built-in theme is chosen by name with an option or a setting | not started | required | — |
 | PS-27 | Add a theme from a file | The player adds a look without a new release | A theme file in the configuration folder, in the format in [the UI guide](style-guides/ui-design.md), is offered by name; a file that cannot be read or fails the contrast check is refused with an error and the default theme is used | not started | required | — |
 | PS-28 | No communication text held | The player can trust that nothing other players typed is kept | A log full of communication-channel lines leaves none of their text in memory, on screen or in any file; only the line categories a metric or report reads are held | in the binary: communication lines refused before storage; after parsing no full line is held, only counts and parsed events with the game data the statistics need | required | — |
 | PS-29 | Mouse in the terminal UI | The player can click instead of pressing keys | A click selects a menu entry, sorts by a column or focuses a row; a terminal without mouse support keeps working by keyboard, and the terminal is left as it was found | not started | n/a (terminal only) | #247 |
 | PS-30 | A release the player can trust | The player runs the binary that was tested, and its numbers are the verified ones | The downloaded asset matches the release digest and is signed; it runs on a machine with no SDK; the metrics are read out of the published binary against the captured logs; the export format round-trips across releases | partly: the published binary is checked in CI; the rest: not started | required | #11, #37, #168, #240, #243 |
 | PS-31 | Market value of drops | The player knows what a session's drops are worth on the market | TBD - needs a decision (from the vault's auction data) | later, not 1.0 | TBD - needs a decision | — |
+| PS-32 | Local database of sessions and character facts | Sessions and what is known about each character are kept, not derived again | Each finished session and the facts learned about each character are stored in a local SQLite database; a fact is updated when the logs show a change, and what depends on it follows; restarting the tool keeps them; the database holds no chat text; its data model is in at least third normal form, and fifth where a table can reach it; the session export file (PS-25) is still written | not started | required | #334 |
+| PS-33 | Accuracy | The player knows how often attacks hit, overall and per power | Per session, overall and per power: hits over attempts, with a count of streakbreaker hits, read from the Hit Rolls channel; hits from damage auras, which the log records only as misses, are estimated and marked as an estimate | not started | required | #337 |
+| PS-34 | Critical hits and damage by type | The player knows how often and how hard criticals land, and what types of damage are dealt and taken | Per session: critical hits as a count, a share of hits and their damage; damage dealt and damage taken, each split by damage type | not started: the damage type of damage dealt is parsed but not reported; critical hits and damage taken are not parsed | required | #338 |
+| PS-35 | Missing-channel warning | The player learns that a statistic reads zero because its channel is not logged | When no line of a kind a statistic depends on has been seen, for example hit rolls for accuracy (PS-33), the statistic names the missing channel instead of reporting zero | not started | required | #339 |
+| PS-36 | Absorb and enemy miss rate | The player knows how much absorb protected them and how often enemies missed | Per session: absorb given and received, and the share of enemy attacks on the character that missed | not started | required | #340 |
 
-Open issues outside the inventory: the 60 in the Backlog milestone, apart from the
-six named in PS-20 and PS-23, and the 14 in Continuous Improvement (repository tooling, not
-product features). The 2.0 and 3.0 front ends are tracked in the
+Open issues outside the inventory: the 55 in the Backlog milestone, apart from #92
+named in PS-20, and the 14 in Continuous Improvement (repository tooling, not
+product features). #121 is named under [non-goals](#non-goals). The 2.0 and 3.0 front ends are tracked in the
 [roadmap](ROADMAP.md).
 
 ## Key technical decisions
 
 - **Save/export = JSON** (source-generated, AOT-safe): one file per session with a
   schema version field. XML dropped to a maybe-later converter.
-- **Storage in 1.0 = files**: an in-memory fold for the live path (bounded memory),
-  and one export file per finished session in a sessions folder beside the
-  configuration file, which is both the history and the export. The CoH chat logs are the source of
-  truth; everything derived is recomputable from them. A database (SQLite or another
-  lightweight store) is the suite database milestone, after both v1 releases; #230's
-  database half moves there and its export half stays in 1.0.
+- **Storage in 1.0 = SQLite plus export files**: an in-memory fold for the live path
+  (bounded memory); a local SQLite database (#334, PS-32) holding sessions and the facts
+  learned about each character, updated when the logs show a change; and one export
+  file per finished session (#230, PS-25), the interchange file the build engine reads.
+  The CoH chat logs are the source of truth for what they carry. A fact that comes from
+  another source, such as the server or the exact alignment (PS-07), lives only in the
+  database. The data model is in at least third normal form, and fifth normal form
+  where a table can reach it: each fact is stored once, so an update cannot leave two
+  copies disagreeing. The SQLite library must have an Apache-2.0-compatible licence, as
+  [CONTRIBUTING.md](../CONTRIBUTING.md) requires, and must work under native AOT;
+  both are still to be verified (see [open questions](#open-questions)).
 - **Identity = account → character → session**, opened by identity triggers (login
   banner or the self-only Health/Stamina heartbeat), closed by the next trigger, 30
   minutes of silence (the game's AFK-logout safety), or client exit. Multibox: monitor
@@ -190,8 +204,11 @@ product features). The 2.0 and 3.0 front ends are tracked in the
   (Consignment House / Black Market) each tracked as their own stat - market income
   realizes when goods sell, not when the play happened, so it never folds into combat
   rates.
-- **Near defeat = below 25% of maximum health** by default, adjustable by the player
-  in the configuration. The default is a judgement, not a game rule.
+- **Rates divide by elapsed time** unless a row names another span. Damage (PS-15)
+  also has a rate over time in combat, where a fight ends after a quiet gap whose
+  length is a setting.
+- **Only what the log supplies**: a statistic that needs the game client's memory is
+  not available and is listed under [non-goals](#non-goals).
 - **Build data is not in the logs** (respec/level-up emit no power/IO placement) →
   OCR / pop-menu-to-log only, post-1.0.
 - **Graphical UI = Avalonia** (AOT production-ready, MIT), for 2.0. WPF (no AOT) and
@@ -215,19 +232,42 @@ issues forces dependency evaluation.
 - Any hosted service: no web site, accounts, cloud storage or build-sharing service;
   everything runs on the player's machine.
 - macOS.
+- Statistics that need the game client's memory. The rule: paragon-stats reads the chat
+  log and other sanctioned sources only, because Homecoming's terms of service forbid
+  third-party programs that read the client's memory. A statistic that cannot be derived
+  without it is not available, and is dropped with no approximation or workaround:
+  - Time near defeat: it needs the character's current health.
+  - Current and maximum health (#121): neither is in the log.
+  - The server name as a log-derived fact: no log line names it; it is stored once known
+    from another source (PS-07).
+  - The exact alignment as a log-derived fact: the log shows only the side; it is stored
+    once known from another source (PS-07).
 
 ## Open questions
 
 - The exact field list of the session export (PS-25), written when the feature is
   built; needed before the build engine's v1 exit gates can be measured.
-- Whether the chat log records enough about health to measure time near defeat at all
-  (PS-23); not checked.
-- Raw DPS (PS-15), damage per activation per power (PS-17) and procs per minute
-  (PS-18) each get their own issue in the 1.0 milestone; the issues are to be opened.
-- Which issues among #86 to #164 are 1.0 and which later where their milestone does
-  not settle it. Tickets (PS-20, #92) are in the binary but in Backlog.
-- The open points named in PS-07, PS-11, PS-18 and PS-22.
+- Whether tickets (PS-20, #92), which are in the binary, move from Backlog to the 1.0
+  milestone.
+- The open points named in PS-22.
 - Whether market value of drops (PS-31) joins 2.0 or a later version.
+
+Still to be confirmed against captured logs, each settled when the feature is picked up:
+
+- The first-person line that marks the player's own defeat (PS-23).
+- Which lines carry market money, beyond the sale and payment lines read today (PS-21).
+- How a proc is attributed to the power that triggered it, by timing and target (PS-18).
+- Which lines keep a fight open for combat-time DPS, and the default length of the
+  quiet gap (PS-15).
+- Whether current endurance, the other half of #121, is in the log; if it is not, it
+  joins the non-goals under the same rule.
+
+Still to be verified, settled when the feature is picked up:
+
+- That the chosen SQLite library has an Apache-2.0-compatible licence and works under
+  native AOT (PS-32).
+- How proc set names (PS-18) are shown when the build engine's game data is not
+  installed.
 
 Each remaining "TBD - needs a decision" is settled with the maintainer when the
 feature that needs it is picked up.
