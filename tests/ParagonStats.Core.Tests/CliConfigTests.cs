@@ -60,7 +60,7 @@ public sealed class CliConfigTests : IDisposable
         // The new content cannot be written: a directory sits where the
         // temporary file goes. A save that wrote the target in place would
         // have replaced the previous location (or, interrupted, truncated it).
-        string temporary = string.Create(CultureInfo.InvariantCulture, $"{ConfigPath}.{Environment.ProcessId}.tmp");
+        string temporary = ConfigPath + ".tmp";
         Directory.CreateDirectory(temporary);
         Assert.False(store.TrySaveGameRoot(@"C:\Games\Lost"));
         Assert.Equal(@"C:\Games\Previous", store.LoadGameRoot());
@@ -87,7 +87,7 @@ public sealed class CliConfigTests : IDisposable
         // Another process (a scanner, say) holds the temporary file open and
         // refuses to let it be moved or deleted: the move fails, and so does the
         // clean-up. The save must still answer false, so the run warns and goes on.
-        string temporary = string.Create(CultureInfo.InvariantCulture, $"{ConfigPath}.{Environment.ProcessId}.tmp");
+        string temporary = ConfigPath + ".tmp";
         File.WriteAllText(temporary, string.Empty);
         using (new FileStream(temporary, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
         {
@@ -95,6 +95,13 @@ public sealed class CliConfigTests : IDisposable
         }
 
         Assert.Equal(@"C:\Games\Previous", store.LoadGameRoot());
+
+        // The leftover, holding the location it failed to save, is overwritten
+        // by the next save from any run, so leftovers never accumulate.
+        Assert.True(File.Exists(temporary));
+        Assert.True(new AppConfigStore(ConfigPath).TrySaveGameRoot(@"C:\Games\Next"));
+        Assert.Equal(@"C:\Games\Next", store.LoadGameRoot());
+        Assert.Equal([ConfigPath], Directory.GetFiles(Path.GetDirectoryName(ConfigPath)!));
     }
 
     [Fact]

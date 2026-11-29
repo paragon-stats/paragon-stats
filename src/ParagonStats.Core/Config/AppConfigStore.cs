@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text.Json;
 
 using ParagonStats.Core.Logging;
@@ -64,7 +63,11 @@ public sealed class AppConfigStore
     /// </summary>
     public bool TrySaveGameRoot(string gameRoot)
     {
-        string temporary = string.Create(CultureInfo.InvariantCulture, $"{_path}.{Environment.ProcessId}.tmp");
+        // One fixed name, so a file a failed save leaves behind is overwritten by
+        // the next save from any run. Two runs saving at once cannot move a half
+        // file: the writer holds it open without delete sharing until it is
+        // complete, so a move meanwhile fails and that run warns instead.
+        string temporary = _path + ".tmp";
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
