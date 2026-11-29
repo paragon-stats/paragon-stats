@@ -51,6 +51,48 @@ publish step in `release.yml`). Keep
 - Prefer source generators / explicit code over reflection-based serialization.
 - Anything that trims poorly belongs behind a clearly documented boundary.
 
+## Patterns code scanning rejects
+
+CodeQL runs `security-and-quality` on every pull request, and the ruleset blocks a
+pull request that adds an alert. No analyzer in the local build reports these
+patterns, so they are review only until CI. Write the second form.
+
+- **Filtering inside a loop** (`cs/linq/missed-where`, `cs/linq/missed-select`):
+  a `foreach` whose body is an `if` that selects or skips elements, or starts with
+  `if (...) continue;`. Put the condition in `Where`, a type test in `OfType<T>()`
+  and a projection in `Select`, and keep the loop body for the work. `Where` is
+  lazy, so the evaluation order does not change.
+
+  ```csharp
+  // before
+  foreach (string leftover in Directory.EnumerateFiles(folder, pattern))
+  {
+      if (IsOwnTemporary(target, Path.GetFileName(leftover))) { TryDelete(leftover); }
+  }
+
+  // after
+  foreach (string leftover in Directory.EnumerateFiles(folder, pattern)
+      .Where(leftover => IsOwnTemporary(target, Path.GetFileName(leftover))))
+  {
+      TryDelete(leftover);
+  }
+  ```
+
+- **Joining paths** (`cs/path-combine`): use `Path.Join`. `Path.Combine` silently
+  drops everything before a rooted later argument.
+- **Disposal** (`cs/local-not-disposed`): declare every `IDisposable` local - a
+  stream, a reader, a `JsonDocument`, a `CancellationTokenSource` - with `using`,
+  so a throw cannot skip the dispose.
+- **Casts to a value's own type** (`cs/useless-cast-to-self`): delete the cast.
+- **Float equality** (`cs/equality-on-floats`): never `==` or `!=` on a `float` or
+  `double`; write the comparison the code means, such as `> 0` for a quantity that
+  cannot be negative.
+- **Others**: delete a useless assignment to a local
+  (`cs/useless-assignment-to-local`); remove an empty block or write the statement
+  it stands for (`cs/empty-block`); use `string.Join` or `StringBuilder` instead of
+  concatenating in a loop (`cs/string-concatenation-in-loop`); combine an `if`
+  whose whole body is another `if` (`cs/nested-if-statements`).
+
 ## Pre-1.0 suppressions
 
 A few documentation/header rules are off until v1.0 — see `.editorconfig` and the
