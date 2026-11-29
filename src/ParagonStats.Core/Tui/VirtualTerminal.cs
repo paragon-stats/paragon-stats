@@ -1,6 +1,3 @@
-using System.Runtime.InteropServices;
-using System.Runtime.Versioning;
-
 namespace ParagonStats.Core.Tui;
 
 /// <summary>
@@ -16,36 +13,26 @@ namespace ParagonStats.Core.Tui;
 /// </summary>
 internal static class VirtualTerminal
 {
-    private const int StdOutputHandle = -11;
-    private const int EnableVirtualTerminalProcessing = 0x0004;
+    private const uint EnableVirtualTerminalProcessing = 0x0004;
 
     /// <summary>
-    /// True when ANSI will be interpreted. Never throws: a host that refuses
-    /// every one of these calls just means plain mode, not a crash on startup.
+    /// True when ANSI will be interpreted. Every other terminal this could run
+    /// on interprets ANSI already, so only Windows asks the console.
     /// </summary>
-    public static bool TryEnable()
-    {
-        if (!OperatingSystem.IsWindows())
-        {
-            // Every other terminal this could run on interprets ANSI already.
-            return true;
-        }
+    public static bool TryEnable() => !OperatingSystem.IsWindows() || TryEnable(new Kernel32Console());
 
+    /// <summary>
+    /// Takes the console calls so every outcome is testable on a host whose
+    /// console accepts them. Never throws: a host that refuses every one of
+    /// these calls just means plain mode, not a crash on startup.
+    /// </summary>
+    internal static bool TryEnable(IConsoleMode console)
+    {
+        ArgumentNullException.ThrowIfNull(console);
         try
         {
-            nint handle = GetStdHandle(StdOutputHandle);
-            if (handle == 0 || handle == -1)
-            {
-                return false;
-            }
-
-            if (!GetConsoleMode(handle, out uint mode))
-            {
-                return false;
-            }
-
-            return (mode & EnableVirtualTerminalProcessing) != 0
-                || SetConsoleMode(handle, mode | EnableVirtualTerminalProcessing);
+            return console.TryGetMode(out uint mode)
+                && ((mode & EnableVirtualTerminalProcessing) != 0 || console.TrySetMode(mode | EnableVirtualTerminalProcessing));
         }
         catch (DllNotFoundException)
         {
@@ -56,24 +43,4 @@ internal static class VirtualTerminal
             return false;
         }
     }
-
-    // DllImport rather than the source-generated LibraryImport on purpose:
-    // LibraryImport requires AllowUnsafeBlocks for the whole assembly, which is
-    // a large posture change to buy three calls with blittable arguments.
-    // DllImport is equally AOT-safe here - nothing needs custom marshalling.
-#pragma warning disable SYSLIB1054 // see above; AllowUnsafeBlocks is not worth it for this
-    [DllImport("kernel32.dll", SetLastError = true)]
-    [SupportedOSPlatform("windows")]
-    private static extern nint GetStdHandle(int handleKind);
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    [SupportedOSPlatform("windows")]
-    private static extern bool GetConsoleMode(nint console, out uint mode);
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    [SupportedOSPlatform("windows")]
-    private static extern bool SetConsoleMode(nint console, uint mode);
-#pragma warning restore SYSLIB1054
 }
