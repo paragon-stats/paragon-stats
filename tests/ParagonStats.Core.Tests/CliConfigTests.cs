@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using System.Text.Json.Nodes;
 
 using ParagonStats.Core.Config;
 using ParagonStats.Core.Stats;
@@ -36,6 +37,25 @@ public sealed class CliConfigTests : IDisposable
 
         File.WriteAllText(ConfigPath, "{not json");
         Assert.Null(store.LoadGameRoot()); // malformed = first launch, never throws
+    }
+
+    [Fact]
+    public void A_config_file_holding_an_unknown_member_reads_as_first_launch()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(ConfigPath)!);
+        File.WriteAllText(ConfigPath, """{"GameRoot":"C:/Games/Homecoming","Extra":1}""");
+
+        Assert.Null(new AppConfigStore(ConfigPath).LoadGameRoot());
+    }
+
+    [Fact]
+    public void A_location_holding_a_quote_written_as_verify_binary_writes_it_reads_back_unchanged()
+    {
+        const string location = @"C:\Games\Home ""coming""";
+        Directory.CreateDirectory(Path.GetDirectoryName(ConfigPath)!);
+        File.WriteAllText(ConfigPath, new JsonObject { ["GameRoot"] = location }.ToJsonString());
+
+        Assert.Equal(location, new AppConfigStore(ConfigPath).LoadGameRoot());
     }
 
     [Fact]

@@ -26,6 +26,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
 using Harness = (string Binary, string Config, string LiveRoot, string Fixtures, string GoldenDir, bool Update, System.Collections.Generic.List<string> Failures);
@@ -311,7 +312,7 @@ static (Result Menu, Result Live, Result Help) TextUi(Harness harness)
     // is one `git add -A` away from being committed.
     // Seeds the harness config the runner already points every invocation at, so
     // the no-argument launch resolves the fixtures rather than prompting.
-    File.WriteAllText(harness.Config, "{\"GameRoot\":\"" + harness.Fixtures.Replace('\\', '/') + "\"}");
+    File.WriteAllText(harness.Config, new JsonObject { ["GameRoot"] = harness.Fixtures }.ToJsonString());
     (string, string)[] tuiEnvironment = [("PARAGON_STATS_TUI", "1")];
 
     // The watcher is a LIVE monitor: LogWatcher.Discover only attaches to files
