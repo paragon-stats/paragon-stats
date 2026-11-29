@@ -46,8 +46,12 @@ jobs:
       - run: |
           case "$PR_NUMBER" in
             '' | *[!0-9]* | 0*)
-              echo "::error::PR number must be a positive integer, got '$PR_NUMBER'"
+              # A dispatch input can hold a newline; flatten it so the value cannot start a log line of its own.
+              echo "::error::PR number must be a positive integer, got '${PR_NUMBER//[[:cntrl:]]/ }'"
               exit 1
+              ;;
+            *)
+              # A positive integer needs no action.
               ;;
           esac
           dotnet run tools/pr-summary/Program.cs -- --pr "$PR_NUMBER"
