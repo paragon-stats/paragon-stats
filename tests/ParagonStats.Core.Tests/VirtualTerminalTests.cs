@@ -4,7 +4,9 @@ namespace ParagonStats.Core.Tests;
 
 /// <summary>
 /// Both outcomes of switching on escape sequences: enabled, so the text UI may
-/// paint ANSI, and every failure, which falls back to plain text.
+/// paint ANSI, and every failure, which falls back to plain text. The outcomes are
+/// driven through a scripted console; the real Kernel32Console success path of
+/// SetConsoleMode is never asserted, because the console in CI is redirected.
 /// </summary>
 public sealed class VirtualTerminalTests
 {
