@@ -28,7 +28,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 
-using Harness = (string Binary, string Config, string Fixtures, string GoldenDir, bool Update, System.Collections.Generic.List<string> Failures);
+using Harness = (string Binary, string Config, string LiveRoot, string Fixtures, string GoldenDir, bool Update, System.Collections.Generic.List<string> Failures);
 using Result = (int Code, string Out, string Err);
 using Smoked = ((int Code, string Out, string Err) Replay, (int Code, string Out, string Err) HelpFlag, (int Code, string Out, string Err) Menu, (int Code, string Out, string Err) Live, (int Code, string Out, string Err) Help);
 
@@ -43,32 +43,59 @@ if (args.Length < 1)
 // it did: a local run left a deleted temp directory as the saved game location,
 // and the shipped binary then reported no live sessions on a machine that was
 // mid-session (#248). CI never noticed because a runner has no profile to harm.
-Harness harness = (
-    Path.GetFullPath(args[0]),
-    Path.Combine(Path.GetTempPath(), "paragon-stats-verify-config.json"),
-    Path.Combine("tests", "fixtures", "game"),
-    Path.Combine("tests", "fixtures", "golden"),
-    args.Contains("--update", StringComparer.Ordinal),
-    []);
-
-if (!File.Exists(harness.Binary))
+string binary = Path.GetFullPath(args[0]);
+if (!File.Exists(binary))
 {
-    return Refuse($"binary not found: {harness.Binary}");
+    return Refuse($"binary not found: {binary}");
 }
 
-Directory.CreateDirectory(harness.GoldenDir);
+// The config and the live logs go in a folder of this run's own, never a fixed name in the shared temp folder.
+DirectoryInfo scratch = Directory.CreateTempSubdirectory("paragon-stats-verify-");
+try
+{
+    Harness harness = (
+        binary,
+        Path.Join(scratch.FullName, "config.json"),
+        Path.Join(scratch.FullName, "live"),
+        Path.Combine("tests", "fixtures", "game"),
+        Path.Combine("tests", "fixtures", "golden"),
+        args.Contains("--update", StringComparer.Ordinal),
+        []);
 
-Smoked smoke = Smoke(harness);
-EndTier(harness, "SMOKE");
+    Directory.CreateDirectory(harness.GoldenDir);
 
-GoldenTier(harness, smoke);
-EndTier(harness, "GOLDEN");
+    Smoked smoke = Smoke(harness);
+    if (!EndTier(harness, "SMOKE"))
+    {
+        return 1;
+    }
 
-LiveTier(harness);
-EndTier(harness, "LIVE");
+    GoldenTier(harness, smoke);
+    if (!EndTier(harness, "GOLDEN"))
+    {
+        return 1;
+    }
 
-Console.WriteLine(harness.Update ? "goldens updated." : "binary verified: smoke, goldens, live.");
-return 0;
+    LiveTier(harness);
+    if (!EndTier(harness, "LIVE"))
+    {
+        return 1;
+    }
+
+    Console.WriteLine(harness.Update ? "goldens updated." : "binary verified: smoke, goldens, live.");
+    return 0;
+}
+finally
+{
+    try
+    {
+        scratch.Delete(recursive: true);
+    }
+    catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+    {
+        Console.Error.WriteLine($"could not delete {scratch.FullName}: {exception.Message}");
+    }
+}
 
 static int Refuse(string message)
 {
@@ -209,13 +236,13 @@ static void Expect(Harness harness, string what, bool condition, string detail)
 // Ends a tier. Anything failed here means every later tier would be measuring
 // the consequences of this break, so stop rather than produce findings nobody
 // should act on.
-static void EndTier(Harness harness, string tier)
+static bool EndTier(Harness harness, string tier)
 {
     if (harness.Failures.Count == 0)
     {
         Console.WriteLine($"--- {tier} tier passed ---");
         Console.WriteLine();
-        return;
+        return true;
     }
 
     Console.Error.WriteLine();
@@ -232,7 +259,7 @@ static void EndTier(Harness harness, string tier)
         Console.Error.WriteLine("  dotnet run scripts/dev/verify-binary/Program.cs -- <path-to-binary> --update");
     }
 
-    Environment.Exit(1);
+    return false;
 }
 
 // ---------------------------------------------------------------- SMOKE tier
@@ -360,11 +387,7 @@ static void LiveTier(Harness harness)
 {
     Console.WriteLine("=== LIVE ===");
 
-    string liveRoot = Path.Combine(Path.GetTempPath(), "paragon-stats-verify-live");
-    if (Directory.Exists(liveRoot))
-    {
-        Directory.Delete(liveRoot, recursive: true);
-    }
+    string liveRoot = harness.LiveRoot;
 
     string liveLogs = Path.Combine(liveRoot, "accounts", "livebox", "Logs");
     Directory.CreateDirectory(liveLogs);

@@ -95,11 +95,13 @@ static string? Repository()
 
 static void EditBody(string prNumber, string updated)
 {
-    string bodyFile = Path.Join(Path.GetTempPath(), Path.GetRandomFileName());
+    // A folder of this run's own, created atomically, so no other user of the temp folder can claim the name first.
+    DirectoryInfo folder = Directory.CreateTempSubdirectory("pr-summary-");
+    string bodyFile = Path.Join(folder.FullName, "body.md");
     try
     {
         File.WriteAllText(bodyFile, updated);
-        Run("gh", "pr", "edit", prNumber, "--body-file", bodyFile);
+        RunShown("gh", $"pr edit {prNumber} --body-file \"{bodyFile}\"", "pr", "edit", prNumber, "--body-file", bodyFile);
     }
     finally
     {
@@ -107,11 +109,11 @@ static void EditBody(string prNumber, string updated)
         // from the gh edit above.
         try
         {
-            File.Delete(bodyFile);
+            folder.Delete(recursive: true);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            Console.Error.WriteLine($"could not delete {bodyFile}: {exception.Message}");
+            Console.Error.WriteLine($"could not delete {folder.FullName}: {exception.Message}");
         }
     }
 }
@@ -310,7 +312,10 @@ static string ReplaceMarkers(string body, string summary)
 
 // Each argument is its own element, so content with quotes or spaces (the jq
 // program) is passed verbatim with no string-parsing layer.
-static string Run(string file, params string[] arguments)
+static string Run(string file, params string[] arguments) => RunShown(file, string.Join(' ', arguments), arguments);
+
+// As Run, with the command line a failure names given as it was always printed.
+static string RunShown(string file, string shown, params string[] arguments)
 {
     ProcessStartInfo info = new(file)
     {
@@ -329,8 +334,11 @@ static string Run(string file, params string[] arguments)
     process.WaitForExit();
     return process.ExitCode == 0
         ? stdout
-        : throw new InvalidOperationException(string.Create(CultureInfo.InvariantCulture, $"{file} {string.Join(' ', arguments)} exited {process.ExitCode}: {stderr}"));
+        : throw new InvalidOperationException(Failure(file, shown, process.ExitCode, stderr));
 }
+
+static string Failure(string file, string shown, int exitCode, string stderr) =>
+    string.Create(CultureInfo.InvariantCulture, $"{file} {shown} exited {exitCode}: {stderr}");
 
 static int SelfTest()
 {
@@ -369,6 +377,13 @@ static int SelfTest()
     if (!string.Equals(onlySubject, "chore: subject only", StringComparison.Ordinal) || onlyBody.Length != 0)
     {
         missing.Add("split-subject-only");
+    }
+
+    // A failed edit names the body file in quotes, as the command line always read.
+    string editFailure = Failure("gh", "pr edit 7 --body-file \"C:\\temp\\body.md\"", 1, "denied");
+    if (!string.Equals(editFailure, "gh pr edit 7 --body-file \"C:\\temp\\body.md\" exited 1: denied", StringComparison.Ordinal))
+    {
+        missing.Add("failure-text");
     }
 
     if (missing.Count > 0)

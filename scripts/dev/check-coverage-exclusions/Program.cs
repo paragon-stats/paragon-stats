@@ -9,11 +9,12 @@
 //   build.yml  reportgenerator -classfilters:"-Namespace.Type;..."   (type names)
 //   sonar.yml  /d:sonar.coverage.exclusions="**/File.cs,..."          (path globs)
 //
-// They drifted. VirtualTerminal was filtered out of the local gate - documented,
-// deliberate, its failure paths need a host that refuses the P/Invoke - but the
-// Sonar list never learned about it, so Sonar counted all 20 of its lines as
-// uncovered new code and reported 93.6% while the local gate read 100%. Two
-// tools telling different stories about the same decision.
+// They drifted. VirtualTerminal was once filtered out of the local gate - its
+// failure paths needed a host that refuses the P/Invoke, until #343 put the calls
+// behind a seam and dropped the filter - but the Sonar list never learned about
+// it, so Sonar counted all 20 of its lines as uncovered new code and reported
+// 93.6% while the local gate read 100%. Two tools telling different stories about
+// the same decision.
 //
 // The check is deliberately narrow: it maps a class filter to the file the type
 // must live in and asserts the glob is present, and vice versa. It does NOT
@@ -104,7 +105,7 @@ static IEnumerable<string> UnmatchedGlobs(string[] filtered, string[] excluded, 
     Dictionary<string, string> sonarOnly = new(StringComparer.Ordinal)
     {
         ["scripts/**"] = "tooling scripts are not in the coverage report at all",
-        ["**/Program.cs"] = "entry point: excluded from coverage, not a filtered type",
+        ["**/Program.cs"] = "every Program.cs: the CLI entry point and the file-based scripts, none in the coverage report",
     };
 
     foreach (string glob in excluded.Where(glob => !sonarOnly.ContainsKey(glob)))
