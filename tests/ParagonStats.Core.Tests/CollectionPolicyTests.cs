@@ -225,6 +225,11 @@ public sealed class CollectionPolicyTests : IDisposable
         string captured = "prefix " + payload;
         StringBuilder cleared = new(payload);
         cleared.Clear(); // length zero, characters still in its buffer: the tailer's old residue
+
+        // A multicast delegate reports only its LAST target as Target, so the
+        // payload sits with the first: only a walk of the invocation list finds it.
+        Func<int> capturing = () => captured.Length;
+        Func<int> multicast = capturing + (static () => 0);
         (object Holder, string Form)[] holders =
         [
             (new List<object> { "prefix " + payload }, "String"),
@@ -236,6 +241,7 @@ public sealed class CollectionPolicyTests : IDisposable
             (new Tuple<byte[]>(Encoding.Unicode.GetBytes(payload)), "Byte[]"),
             (new Tuple<Func<string>>(() => captured), "String"), // text captured by a closure
             (cleared, "Char[]"),
+            (new Tuple<Func<int>>(multicast), "String"),
         ];
 
         Assert.All(holders, entry => Assert.Contains($"{entry.Form} holds \"{payload}\"", HeldText.Find(entry.Holder, [payload]), StringComparer.Ordinal));
