@@ -15,14 +15,19 @@ namespace ParagonStats.Core.Tests;
 /// <c>#nullable disable</c> directive, a <c>SuppressMessage</c> or
 /// <c>UnconditionalSuppressMessage</c> attribute in any form and on any target,
 /// and a comment holding Sonar's no-issue marker or a CodeQL or LGTM suppression
-/// marker. A file-based script's <c>#:property</c> lines may not set
-/// <c>NoWarn</c> or <c>WarningsNotAsErrors</c>, or turn <c>RunAnalyzers</c>,
-/// <c>TreatWarningsAsErrors</c>, <c>EnforceCodeStyleInBuild</c>,
-/// <c>EnableNETAnalyzers</c> or <c>AnalysisMode</c> off. Project, props and
+/// marker. Text under an inactive <c>#if</c> is parsed again as C#, recursively,
+/// so these are found under any preprocessor symbols. A file-based script's
+/// <c>#:property</c> lines may not set <c>NoWarn</c> or <c>WarningsNotAsErrors</c>,
+/// or turn <c>RunAnalyzers</c>, <c>TreatWarningsAsErrors</c>,
+/// <c>EnforceCodeStyleInBuild</c>, <c>EnableNETAnalyzers</c> or <c>AnalysisMode</c>
+/// off, or set <c>Nullable</c> to <c>disable</c>. Project, props and
 /// targets files are read as XML and held to the same properties, as elements or
-/// attributes in any letter case. Workflows and hook configuration may not pass the
+/// attributes in any letter case. Workflows, composite actions (<c>.yml</c> and
+/// <c>.yaml</c> under <c>.github/</c>) and hook configuration may not pass the
 /// same properties with <c>-p:</c>, <c>--property:</c> or <c>/p:</c>, or the
-/// <c>-noWarn</c> and <c>-warnNotAsError</c> switches; they are read as text, so a
+/// <c>-noWarn</c> and <c>-warnNotAsError</c> switches, or set them in the
+/// environment (a <c>Name: value</c> line, <c>Name=value</c> or <c>$env:Name = value</c>);
+/// they are read as text, so a
 /// comment that quotes such an argument counts too. <c>[ExcludeFromCodeCoverage]</c>
 /// and <c>.editorconfig</c> severities are not scanned here: the coverage gate and
 /// <c>check-coverage-exclusions</c> govern what is left out of coverage, and the
@@ -38,6 +43,8 @@ public sealed partial class SuppressionTests
         ["SuppressMessage", "SuppressMessageAttribute", "UnconditionalSuppressMessage", "UnconditionalSuppressMessageAttribute"];
 
     private static readonly string[] CommentMarkers = ["NO" + "SONAR", "code" + "ql[", "lg" + "tm["];
+
+    private static readonly string[] YamlExtensions = [".yml", ".yaml"];
 
     private static readonly string[] AnyValue = ["NoWarn", "WarningsNotAsErrors"];
 
@@ -59,6 +66,10 @@ public sealed partial class SuppressionTests
     [GeneratedRegex(@"(?<![\w/:-])(--?|/)((p|property):(?<name>\w+)=(?<value>[^\s""',;\]]*)|nowarn\b|warnNotAsError\b)", RegexOptions.Multiline | RegexOptions.IgnoreCase | RegexOptions.ExplicitCapture | RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
     private static partial Regex CommandLineSwitch { get; }
 
+    // MSBuild reads properties from the environment: a YAML or JSON key, a shell assignment or a PowerShell $env: assignment.
+    [GeneratedRegex(@"(?<![\w.$/-])(?<name>NoWarn|WarningsNotAsErrors|RunAnalyzers|TreatWarningsAsErrors|EnforceCodeStyleInBuild|EnableNETAnalyzers|AnalysisMode|Nullable)[""']?\s*[:=]\s*[""']?(?<value>\w*)", RegexOptions.Multiline | RegexOptions.IgnoreCase | RegexOptions.ExplicitCapture | RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex EnvironmentSetting { get; }
+
     [Fact]
     public void No_source_file_project_or_workflow_suppresses_a_finding()
     {
@@ -70,8 +81,7 @@ public sealed partial class SuppressionTests
             .Where(path => ProjectExtensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase)
                 && !DevScripts.IsBuildOutput(path)
                 && ProjectSuppresses(File.ReadAllText(path)));
-        IEnumerable<string> workflows = Directory.EnumerateFiles(Path.Join(root, ".github", "workflows"), "*.yml")
-            .Concat(Directory.EnumerateFiles(Path.Join(root, ".husky"), "*", SearchOption.AllDirectories))
+        IEnumerable<string> workflows = ConfigurationFiles(root)
             .Where(path => CommandLineSuppresses(File.ReadAllText(path)));
 
         Assert.NotEmpty(Directory.EnumerateFiles(Path.Join(root, "src"), "*.cs", SearchOption.AllDirectories));
@@ -110,6 +120,15 @@ public sealed partial class SuppressionTests
     [InlineData("#:property AnalysisMode=None")]
     [InlineData("#:property NoWarn=CS1591")]
     [InlineData("#:property WarningsNotAsErrors=CA1031")]
+    [InlineData("#:property Nullable=disable")]
+    [InlineData("#if SOME_SYMBOL\n[SuppressMessage(\"x\", \"y\")] class C { }\n#endif")]
+    [InlineData("#if SOME_SYMBOL\n#pragma warning disable CA1031\n#endif")]
+    [InlineData("#if SOME_SYMBOL\n#nullable disable\n#endif")]
+    [InlineData("#if SOME_SYMBOL\nclass C { } // NO" + "SONAR\n#endif")]
+    [InlineData("#if !SOME_SYMBOL\nclass C { }\n#else\n[SuppressMessage(\"x\", \"y\")] class C { }\n#endif")]
+    [InlineData("#if !SOME_SYMBOL\nclass C { }\n#else\n#pragma warning disable CA1031\n#endif")]
+    [InlineData("#if ONE\n#if TWO\n[SuppressMessage(\"x\", \"y\")] class C { }\n#endif\n#endif")]
+    [InlineData("#if ONE\n#if TWO\n#if THREE\n#pragma warning disable CA1031\n#endif\n#endif\n#endif")]
     public void A_seeded_source_suppression_is_found(string text)
     {
         Assert.True(SourceSuppresses(text), text);
@@ -127,6 +146,10 @@ public sealed partial class SuppressionTests
     [InlineData("#:property RunAnalyzers=true")]
     [InlineData("#:property AnalysisMode=All")]
     [InlineData("// #:property RunAnalyzers=false")]
+    [InlineData("#:property Nullable=enable")]
+    [InlineData("#if SOME_SYMBOL\nclass C { int value; }\n#endif")]
+    [InlineData("#if SOME_SYMBOL\nclass C { string text = \"[SuppressMessage(\\\"x\\\", \\\"y\\\")] #pragma warning disable\"; }\n#endif")]
+    [InlineData("#if ONE\n#if TWO\nclass C { string text = \"#nullable disable\"; }\n#endif\n#endif")]
     public void Source_text_that_only_names_a_suppression_is_not_one(string text)
     {
         Assert.False(SourceSuppresses(text), text);
@@ -142,6 +165,9 @@ public sealed partial class SuppressionTests
     [InlineData("<Project><PropertyGroup><EnforceCodeStyleInBuild>false</EnforceCodeStyleInBuild></PropertyGroup></Project>")]
     [InlineData("<Project><PropertyGroup><AnalysisMode>None</AnalysisMode></PropertyGroup></Project>")]
     [InlineData("<Project><PropertyGroup><WarningsNotAsErrors>CA1031</WarningsNotAsErrors></PropertyGroup></Project>")]
+    [InlineData("<Project><PropertyGroup><Nullable>disable</Nullable></PropertyGroup></Project>")]
+    [InlineData("<Project><PropertyGroup><nullable> Disable </nullable></PropertyGroup></Project>")]
+    [InlineData("<Project><ItemGroup><Compile Include=\"A.cs\" Nullable=\"disable\" /></ItemGroup></Project>")]
     public void A_seeded_project_suppression_is_found(string text)
     {
         Assert.True(ProjectSuppresses(text), text);
@@ -151,6 +177,8 @@ public sealed partial class SuppressionTests
     [InlineData("<Project><PropertyGroup><TreatWarningsAsErrors>true</TreatWarningsAsErrors></PropertyGroup></Project>")]
     [InlineData("<Project><PropertyGroup><AnalysisMode>AllEnabledByDefault</AnalysisMode></PropertyGroup></Project>")]
     [InlineData("<Project><!-- <NoWarn>CS1591</NoWarn> is never added --></Project>")]
+    [InlineData("<Project><PropertyGroup><Nullable>enable</Nullable></PropertyGroup></Project>")]
+    [InlineData("<Project><!-- <Nullable>disable</Nullable> is never added --></Project>")]
     public void Project_text_that_only_names_a_suppression_is_not_one(string text)
     {
         Assert.False(ProjectSuppresses(text), text);
@@ -167,6 +195,27 @@ public sealed partial class SuppressionTests
     [InlineData("      - run: dotnet build -noWarn:CS1591")]
     [InlineData("      - run: dotnet build -warnNotAsError:CA1031")]
     [InlineData("      \"args\": [\"build\", \"-p:NoWarn=CS1591\"]")]
+    [InlineData("      - run: dotnet build -p:Nullable=disable")]
+    [InlineData("        NoWarn: CS1591")]
+    [InlineData("          WarningsNotAsErrors: CA1031")]
+    [InlineData("          RunAnalyzers: false")]
+    [InlineData("          TreatWarningsAsErrors: 'false'")]
+    [InlineData("          EnforceCodeStyleInBuild: False")]
+    [InlineData("          EnableNETAnalyzers: false")]
+    [InlineData("          AnalysisMode: None")]
+    [InlineData("          Nullable: disable")]
+    [InlineData("      \"NoWarn\": \"CS1591\"")]
+    [InlineData("      - run: NoWarn=CS1591 dotnet build")]
+    [InlineData("      - run: WarningsNotAsErrors=CA1031 dotnet build")]
+    [InlineData("      - run: export NoWarn=CS1591")]
+    [InlineData("      - run: export RunAnalyzers=false")]
+    [InlineData("      - run: export TreatWarningsAsErrors=\"false\"")]
+    [InlineData("      - run: set EnableNETAnalyzers=false")]
+    [InlineData("        run: $env:NoWarn = 'CS1591'")]
+    [InlineData("        run: $env:WarningsNotAsErrors=\"CA1031\"")]
+    [InlineData("        run: $env:RunAnalyzers = 'false'")]
+    [InlineData("        run: $env:AnalysisMode = \"None\"")]
+    [InlineData("        run: $env:Nullable = 'disable'")]
     public void A_seeded_command_line_suppression_is_found(string text)
     {
         Assert.True(CommandLineSuppresses(text), text);
@@ -177,22 +226,67 @@ public sealed partial class SuppressionTests
     [InlineData("      - run: dotnet build -p:ErrorLog=obj/analyzers.sarif")]
     [InlineData("      - run: dotnet build -warnaserror")]
     [InlineData("      # never pass NoWarn to the build")]
+    [InlineData("      - run: dotnet build -p:Nullable=enable")]
+    [InlineData("        NoWarnings: CS1591")]
+    [InlineData("        MY_NOWARN_NOTE: CS1591")]
+    [InlineData("        RunAnalyzers: true")]
+    [InlineData("        AnalysisMode: All")]
+    [InlineData("        Nullable: enable")]
+    [InlineData("      - run: MY_NOWARN_NOTE=1 dotnet build")]
+    [InlineData("      - run: export MY_NOWARN_NOTE=1")]
+    [InlineData("      - run: SkipNoWarn=1 dotnet build")]
+    [InlineData("      - run: export RunAnalyzers=true")]
+    [InlineData("        run: $env:MY_NOWARN_NOTE = 'x'")]
+    [InlineData("        run: $env:NoWarnNote = 'x'")]
+    [InlineData("        run: $env:RunAnalyzers = 'true'")]
     public void Command_line_text_that_only_names_a_suppression_is_not_one(string text)
     {
         Assert.False(CommandLineSuppresses(text), text);
     }
 
+    [Fact]
+    public void Workflow_and_action_files_in_either_yaml_extension_are_read()
+    {
+        string root = Path.Join(Path.GetTempPath(), Path.GetRandomFileName());
+        try
+        {
+            foreach (string file in new[] { ".github/workflows/a.yml", ".github/workflows/b.yaml", ".github/actions/setup/action.yaml", ".github/actions/setup/action.yml", ".husky/pre-commit" })
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(Path.Join(root, file))!);
+                File.WriteAllText(Path.Join(root, file), string.Empty);
+            }
+
+            File.WriteAllText(Path.Join(root, ".github", "CODEOWNERS"), string.Empty);
+
+            string[] found = [.. ConfigurationFiles(root).Select(path => Path.GetRelativePath(root, path).Replace('\\', '/'))];
+
+            Assert.Equal(
+                [".github/actions/setup/action.yaml", ".github/actions/setup/action.yml", ".github/workflows/a.yml", ".github/workflows/b.yaml", ".husky/pre-commit"],
+                found.Order(StringComparer.Ordinal),
+                StringComparer.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    private static IEnumerable<string> ConfigurationFiles(string root) =>
+        Directory.EnumerateFiles(Path.Join(root, ".github"), "*.*", SearchOption.AllDirectories)
+            .Where(path => YamlExtensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase))
+            .Concat(Directory.EnumerateFiles(Path.Join(root, ".husky"), "*", SearchOption.AllDirectories));
+
     private static bool SourceSuppresses(string text)
     {
-        SyntaxNode root = CSharpSyntaxTree.ParseText(text, Parsing, cancellationToken: TestContext.Current.CancellationToken).GetRoot(TestContext.Current.CancellationToken);
-        bool directive = root.DescendantNodes(descendIntoTrivia: true).Any(node => node switch
+        IReadOnlyList<SyntaxNode> roots = [.. SourceRegions.ParseAll(text, Parsing, TestContext.Current.CancellationToken)];
+        bool directive = roots.SelectMany(root => root.DescendantNodes(descendIntoTrivia: true)).Any(node => node switch
         {
             PragmaWarningDirectiveTriviaSyntax pragma => pragma.DisableOrRestoreKeyword.IsKind(SyntaxKind.DisableKeyword),
             NullableDirectiveTriviaSyntax nullable => nullable.SettingToken.IsKind(SyntaxKind.DisableKeyword),
             AttributeSyntax attribute => SuppressionAttributes.Contains(SimpleName(attribute.Name), StringComparer.Ordinal),
             _ => false,
         });
-        bool comment = root.DescendantTrivia(descendIntoTrivia: true)
+        bool comment = roots.SelectMany(root => root.DescendantTrivia(descendIntoTrivia: true))
             .Any(trivia => CommentKinds.Contains(trivia.Kind()) && CommentMarkers.Any(marker => trivia.ToString().Contains(marker, StringComparison.OrdinalIgnoreCase)));
         bool property = ScriptProperty.Matches(text)
             .Any(match => TurnsOff(match.Groups["name"].Value, match.Groups["value"].Value));
@@ -207,7 +301,7 @@ public sealed partial class SuppressionTests
             .Any(setting => TurnsOff(setting.Name, setting.Value));
 
     private static bool CommandLineSuppresses(string text) =>
-        CommandLineSwitch.Matches(text)
+        CommandLineSwitch.Matches(text).Concat(EnvironmentSetting.Matches(text))
             .Any(match => !match.Groups["name"].Success || TurnsOff(match.Groups["name"].Value, match.Groups["value"].Value));
 
     // MSBuild compares property names and these values without regard to letter case.
@@ -216,7 +310,8 @@ public sealed partial class SuppressionTests
         string setting = value.Trim();
         bool off = OffWhenFalse.Contains(name, StringComparer.OrdinalIgnoreCase) && setting.Equals("false", StringComparison.OrdinalIgnoreCase);
         bool none = name.Equals("AnalysisMode", StringComparison.OrdinalIgnoreCase) && setting.Equals("None", StringComparison.OrdinalIgnoreCase);
-        return AnyValue.Contains(name, StringComparer.OrdinalIgnoreCase) || off || none;
+        bool nullable = name.Equals("Nullable", StringComparison.OrdinalIgnoreCase) && setting.Equals("disable", StringComparison.OrdinalIgnoreCase);
+        return AnyValue.Contains(name, StringComparer.OrdinalIgnoreCase) || off || none || nullable;
     }
 
     private static string SimpleName(NameSyntax name) => name switch

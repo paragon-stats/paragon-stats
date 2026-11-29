@@ -116,15 +116,22 @@ added to it. Every way of hiding a finding counts as a suppression:
 - In C# under `src/`, `tests/`, `scripts/` or `tools/`: a `#pragma warning disable`
   or `#nullable disable` directive, a `SuppressMessage` or
   `UnconditionalSuppressMessage` attribute in any form and on any target, or a
-  comment holding Sonar's `NOSONAR` marker or a CodeQL `codeql[` or `lgtm[` marker.
-  In a file-based script, a `#:property` that sets `NoWarn` or `WarningsNotAsErrors`
-  or turns `RunAnalyzers`, `TreatWarningsAsErrors`, `EnforceCodeStyleInBuild`,
-  `EnableNETAnalyzers` or `AnalysisMode` off. The same properties in a project,
-  props or targets file, and the same properties passed with `-p:`, `--property:` or
-  `/p:`, or the `-noWarn` and `-warnNotAsError` switches, in a workflow or the hook
-  configuration. `SuppressionTests` fails on each; `[ExcludeFromCodeCoverage]` and
-  `.editorconfig` severities are left to the coverage gate,
-  `check-coverage-exclusions` and the table below.
+  comment holding Sonar's `NOSONAR` marker or a CodeQL `codeql[` or `lgtm[` marker,
+  including any of these under an `#if` that is off (the text of every inactive
+  region is parsed again, whatever the symbol). In a file-based script, a
+  `#:property` that sets `NoWarn` or `WarningsNotAsErrors`, sets `Nullable` to
+  `disable`, or turns `RunAnalyzers`, `TreatWarningsAsErrors`,
+  `EnforceCodeStyleInBuild`, `EnableNETAnalyzers` or `AnalysisMode` off. The same
+  properties in a project, props or targets file, and in a workflow, a composite
+  action (`.yml` or `.yaml` anywhere under `.github/`) or the hook configuration,
+  passed with `-p:`, `--property:` or `/p:`, with the `-noWarn` and `-warnNotAsError`
+  switches, or set in the environment as a `Name: value` line, `Name=value` or
+  `$env:Name = value`. `SuppressionTests` fails on each, and `UnsafeCodeTests`
+  does the same for `unsafe`, `fixed` and `stackalloc`. Not caught: `Nullable` set
+  to `annotations` or `warnings`; a property set in a YAML flow mapping
+  (`env: { NoWarn: x }`), through `[Environment]::SetEnvironmentVariable` or in a
+  `.env` file. `[ExcludeFromCodeCoverage]` and `.editorconfig` severities are left
+  to the coverage gate, `check-coverage-exclusions` and the table below.
 - A rule switched off for a folder or a file in an `.editorconfig`, or its severity
   lowered there.
 - A coverage exclusion, a Sonar exclusion or ignore, or a filter on analysis

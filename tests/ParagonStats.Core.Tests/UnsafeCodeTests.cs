@@ -39,6 +39,12 @@ public sealed class UnsafeCodeTests
     [InlineData("class C { void M(byte[] bytes) { fixed (byte* first = bytes) { } } }")]
     [InlineData("unsafe struct S { fixed byte buffer[4]; }")]
     [InlineData("class C { void M() { System.Span<int> values = stackalloc int[4]; } }")]
+    [InlineData("#if SOME_SYMBOL\nunsafe class C { }\n#endif")]
+    [InlineData("#if !SOME_SYMBOL\nclass C { }\n#else\nclass C { unsafe void M() { } }\n#endif")]
+    [InlineData("#if SOME_SYMBOL\nclass C { void M(byte[] bytes) { fixed (byte* first = bytes) { } } }\n#endif")]
+    [InlineData("#if SOME_SYMBOL\nclass C { void M() { System.Span<int> values = stackalloc int[4]; } }\n#endif")]
+    [InlineData("#if ONE\n#if TWO\nunsafe struct S { fixed byte buffer[4]; }\n#endif\n#endif")]
+    [InlineData("#if ONE\n#if TWO\n#if THREE\nclass C { unsafe void M() { } }\n#endif\n#endif\n#endif")]
     public void Seeded_unsafe_code_is_found(string text)
     {
         Assert.True(UsesUnsafeCode(text), text);
@@ -48,13 +54,15 @@ public sealed class UnsafeCodeTests
     [InlineData("// a field, not a stackalloc")]
     [InlineData("class C { string text = \"unsafe fixed (stackalloc\"; }")]
     [InlineData("class C { bool unsafeName; int fixedCount; }")]
+    [InlineData("#if SOME_SYMBOL\nclass C { int value; }\n#endif")]
+    [InlineData("#if SOME_SYMBOL\nclass C { string text = \"unsafe fixed (stackalloc\"; }\n#endif")]
     public void Text_that_only_names_unsafe_code_is_not_unsafe(string text)
     {
         Assert.False(UsesUnsafeCode(text), text);
     }
 
     private static bool UsesUnsafeCode(string text) =>
-        CSharpSyntaxTree.ParseText(text, Parsing, cancellationToken: TestContext.Current.CancellationToken).GetRoot(TestContext.Current.CancellationToken)
-            .DescendantTokens()
+        SourceRegions.ParseAll(text, Parsing, TestContext.Current.CancellationToken)
+            .SelectMany(root => root.DescendantTokens())
             .Any(token => UnsafeKeywords.Contains(token.Kind()));
 }
