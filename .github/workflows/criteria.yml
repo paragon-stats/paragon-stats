@@ -1,0 +1,40 @@
+name: criteria
+
+on:
+  pull_request:
+    types: [closed]
+
+permissions:
+  contents: read
+
+# Two runs for one pull request would race on the same issue bodies.
+concurrency:
+  group: criteria-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  criteria:
+    # A pull request closed without a merge has met nothing.
+    if: github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      # The action edits the issues the pull request closes and reads the pull request.
+      issues: write
+      pull-requests: read
+      # The refresh step dispatches pr-summary.
+      actions: write
+    steps:
+      # No checkout: the action reads the pull request and the issues through the API.
+      - id: tick
+        uses: paragon-stats/github-actions/tick-criteria@1c1021b77edf8f2543174f2eb26432ab422a8845  # v2.3.0
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      # The action triggers no workflow, so the merged pull request's body still
+      # shows the unticked copy pr-summary wrote. Event data reaches the shell
+      # through env, never `${{ }}` inside `run`.
+      - if: steps.tick.outputs.edited != ''
+        run: gh workflow run pr-summary.yml -R "$GITHUB_REPOSITORY" -f pr="$PR_NUMBER"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
