@@ -17,8 +17,8 @@ public sealed class HelpScreen : IScreen
         string.Empty,
         "  paragon-stats        menu, then live stats       --watch     straight to live",
         "  paragon-stats [path] a chatlog file or game dir  --version   print and exit",
-        string.Empty,
-        "exit codes:  0 success  1 no chatlogs or no game location  2 bad usage  3 crash",
+        "exit codes:  0 success    1 no chatlogs or no game location    2 bad usage",
+        "             3 unexpected error",
         "read-only: never writes to the game directory; chat channels are never collected",
     ];
 
