@@ -15,7 +15,8 @@ the config.
 - A file-based script is `Program.cs` in a folder named for the tool, such as
   `scripts/dev/check-encoding/Program.cs`: `MA0048` needs a file named after its type,
   and top-level statements declare `Program`. The `build` workflow builds each script
-  with the analyzers on and warnings as errors.
+  with the analyzers on and warnings as errors, and fails on a C# file under `scripts/`
+  or `tools/` with any other name.
 
 ## Naming: identifiers are at least three characters
 
