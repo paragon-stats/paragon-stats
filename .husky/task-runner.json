@@ -5,13 +5,13 @@
       "name": "check-encoding",
       "group": "pre-commit",
       "command": "dotnet",
-      "args": ["run", "scripts/dev/check-encoding.cs", "--", "--staged"]
+      "args": ["run", "scripts/dev/check-encoding/Program.cs", "--", "--staged"]
     },
     {
       "name": "check-coverage-exclusions",
       "group": "pre-commit",
       "command": "dotnet",
-      "args": ["run", "scripts/dev/check-coverage-exclusions.cs", "--", "--staged"]
+      "args": ["run", "scripts/dev/check-coverage-exclusions/Program.cs", "--", "--staged"]
     },
     {
       "name": "dotnet-format",
@@ -35,7 +35,7 @@
       "name": "super-linter",
       "group": "pre-push",
       "command": "dotnet",
-      "args": ["run", "scripts/dev/run-super-linter.cs"]
+      "args": ["run", "scripts/dev/run-super-linter/Program.cs"]
     }
   ]
 }

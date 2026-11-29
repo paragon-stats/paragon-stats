@@ -29,9 +29,9 @@ Catch formatting and commit-message issues before commits leave the machine, usi
    Conventional-Commits validator vendored from `paragon-stats/github-actions`; the
    allowed types live in `scripts/git/commit-types.txt`, vendored from the same pin.
    (Originally built here in C#; extracted under #198.)
-6. **Bootstrap** (`scripts/dev/bootstrap.cs`, C# file-based): `dotnet tool restore` +
+6. **Bootstrap** (`scripts/dev/bootstrap/Program.cs`, C# file-based): `dotnet tool restore` +
    `dotnet husky install` + toolchain checks; **signed commits are required → hard
-   error**. Documented in `CONTRIBUTING.md` as `dotnet run scripts/dev/bootstrap.cs`.
+   error**. Documented in `CONTRIBUTING.md` as `dotnet run scripts/dev/bootstrap/Program.cs`.
 
 `dotnet build -warnaserror` and the polyglot/secret linters are intentionally CI-only.
 
@@ -46,4 +46,4 @@ is gone entirely. No coverage gap at any point.
 
 - A formatting violation blocks the commit; `dotnet format` fixes it.
 - A non-Conventional commit message is rejected by the `commit-msg` hook.
-- `dotnet run scripts/dev/bootstrap.cs --verify` reports the environment ready.
+- `dotnet run scripts/dev/bootstrap/Program.cs --verify` reports the environment ready.

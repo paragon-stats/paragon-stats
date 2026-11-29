@@ -23,7 +23,7 @@ a console.
 
 ## Enforced
 
-`scripts/dev/check-encoding.cs` (Husky pre-commit + CI) fails on any non-ASCII
+`scripts/dev/check-encoding/Program.cs` (Husky pre-commit + CI) fails on any non-ASCII
 **character** in `.cs`, `.sh` and `.ps1` files under `scripts/` and
 `src/ParagonStats.Cli/`. A leading UTF-8 BOM is ignored. Docs and other prose are
 not scanned.

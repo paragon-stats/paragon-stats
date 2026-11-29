@@ -282,6 +282,6 @@ public sealed class LiveWatchTests : IDisposable
         monitor.Tick();
         Assert.Empty(tracker.Open);
         CharacterSession closed = Assert.Single(tracker.Sessions);
-        Assert.Equal(new DateTime(2026, 8, 31, 8, 10, 0), closed.LastSeen);
+        Assert.Equal(new DateTime(2026, 8, 31, 8, 10, 0, DateTimeKind.Unspecified), closed.LastSeen);
     }
 }

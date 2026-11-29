@@ -1,5 +1,9 @@
 using ParagonStats.Core.Stats;
 
+// An exception that escapes prints one line and exits 3, never a stack trace with machine paths.
+AppDomain.CurrentDomain.UnhandledException += static (_, eventArgs) =>
+    Environment.Exit(UnexpectedError.Report(eventArgs.ExceptionObject, Console.Error));
+
 using CancellationTokenSource cancellation = new();
 Console.CancelKeyPress += (_, eventArgs) =>
 {

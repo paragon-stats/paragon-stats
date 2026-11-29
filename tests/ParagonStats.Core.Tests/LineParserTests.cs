@@ -6,7 +6,7 @@ namespace ParagonStats.Core.Tests;
 public sealed class LineParserTests
 {
     private static LogEvent? Parse(string payload) =>
-        LineParser.TryParse(new LogLine(new DateTime(2024, 5, 12, 11, 34, 51), payload), out LogEvent logEvent) ? logEvent : null;
+        LineParser.TryParse(new LogLine(new DateTime(2024, 5, 12, 11, 34, 51, DateTimeKind.Unspecified), payload), out LogEvent logEvent) ? logEvent : null;
 
     [Fact]
     public void Banner_yields_session_start_with_punctuated_name()

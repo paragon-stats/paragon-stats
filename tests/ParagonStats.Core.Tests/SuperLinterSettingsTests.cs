@@ -29,9 +29,9 @@ public sealed class SuperLinterSettingsTests
     [Fact]
     public void The_local_run_keeps_the_shared_log_level_unless_one_is_asked_for()
     {
-        (int sharedExit, string shared, string sharedError) = DevScripts.RunScript("run-super-linter.cs", DevScripts.RepositoryRoot, environment: null, "--print-plan");
+        (int sharedExit, string shared, string sharedError) = DevScripts.RunScript("run-super-linter", DevScripts.RepositoryRoot, environment: null, "--print-plan");
         Dictionary<string, string> raised = new(StringComparer.Ordinal) { ["SUPER_LINTER_LOG_LEVEL"] = "INFO" };
-        (int raisedExit, string asked, string askedError) = DevScripts.RunScript("run-super-linter.cs", DevScripts.RepositoryRoot, raised, "--print-plan");
+        (int raisedExit, string asked, string askedError) = DevScripts.RunScript("run-super-linter", DevScripts.RepositoryRoot, raised, "--print-plan");
 
         Assert.True(sharedExit == 0, shared + sharedError);
         Assert.Contains(".github/super-linter.env", shared, StringComparison.Ordinal);

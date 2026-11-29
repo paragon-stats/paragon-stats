@@ -4,14 +4,14 @@
 
 Requires the .NET 10 SDK on **Windows x64** — the only platform CI verifies and the only RID
 the product ships. The code is portable enough to build elsewhere, but nothing checks that any
-more, so treat another dev host as unsupported. The tests and `verify-binary.cs` also need
+more, so treat another dev host as unsupported. The tests and `verify-binary` also need
 PowerShell 7 (`pwsh`) on the `PATH`: the coverage gate's tests run the gate's own script with
 it, and skip, saying why, where it is missing. After cloning, run the bootstrap script — it
 restores the .NET local tools, installs the Husky.Net hooks, and verifies the toolchain (signed
 commits are required):
 
 ```text
-dotnet run scripts/dev/bootstrap.cs            # add -- --verify to just check the environment
+dotnet run scripts/dev/bootstrap/Program.cs            # add -- --verify to just check the environment
 ```
 
 ## Build and test
@@ -41,12 +41,12 @@ pinned SDK and nothing local objected ([#270](https://github.com/paragon-stats/p
 
 The .NET 10 SDK covers the coverage path too: `dotnet-coverage` targets an older framework and
 rolls forward, so a host carrying that runtime collects on it instead.
-`scripts/dev/check-coverage-runtime.cs` reports which runtime resolves and names the two ways to
+`scripts/dev/check-coverage-runtime/Program.cs` reports which runtime resolves and names the two ways to
 move it — drop the older runtime, or set `DOTNET_ROLL_FORWARD=LatestMajor` for the collector.
 Collecting on .NET 8 is accepted until runner images stop shipping it, although its support
 ended on 2026-11-10.
 
-`dotnet run scripts/dev/check-mutations.cs` is not wired into either hook — it rebuilds per
+`dotnet run scripts/dev/check-mutations/Program.cs` is not wired into either hook — it rebuilds per
 mutation, which is too slow for both. Run it by hand when touching `CliEnvironment`, `TuiHost`,
 or a test that asserts on them; it breaks the production code on purpose and fails if a test
 does not notice.
@@ -61,7 +61,8 @@ linter set and the config cannot drift either.
 ## Code style
 
 Enforced by `.editorconfig` and analyzers (StyleCop, Meziantou). Warnings are errors — fix at
-the source rather than suppressing.
+the source. No suppression is added and none exists in code; the configuration entries still to
+be removed are listed in the [C# guide](docs/style-guides/csharp.md#configuration-still-to-be-removed).
 
 ## Guides
 

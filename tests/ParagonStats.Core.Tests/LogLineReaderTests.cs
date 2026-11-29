@@ -8,7 +8,7 @@ public sealed class LogLineReaderTests
     public void Valid_line_parses_timestamp_and_payload()
     {
         Assert.True(LogLineReader.TryParse("2024-05-12 08:16:49 Welcome to City of Heroes, Nova - PRIME!", out LogLine line));
-        Assert.Equal(new DateTime(2024, 5, 12, 8, 16, 49), line.Timestamp);
+        Assert.Equal(new DateTime(2024, 5, 12, 8, 16, 49, DateTimeKind.Unspecified), line.Timestamp);
         Assert.Equal(DateTimeKind.Unspecified, line.Timestamp.Kind);
         Assert.Equal("Welcome to City of Heroes, Nova - PRIME!", line.Payload);
     }

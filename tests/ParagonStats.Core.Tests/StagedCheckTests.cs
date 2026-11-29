@@ -25,7 +25,7 @@ public sealed class StagedCheckTests : IDisposable
                 .GetProperty("args").EnumerateArray().Select(argument => argument.GetString()!),
         ];
 
-        Assert.Equal(["run", $"scripts/dev/{name}.cs", "--", "--staged"], arguments);
+        Assert.Equal(["run", $"scripts/dev/{name}/Program.cs", "--", "--staged"], arguments);
     }
 
     [Fact]
@@ -39,9 +39,9 @@ public sealed class StagedCheckTests : IDisposable
         // diff.relative would make git list paths from the folder it runs in.
         DevScripts.Git(repository, "config", "diff.relative", "true");
 
-        (int topExit, string topOutput, string topError) = DevScripts.RunScript("check-encoding.cs", repository, environment: null, "--staged");
-        (int subExit, _, string subError) = DevScripts.RunScript("check-encoding.cs", Path.Join(repository, "scripts"), environment: null, "--staged");
-        (int treeExit, string treeOutput, string treeError) = DevScripts.RunScript("check-encoding.cs", repository, environment: null);
+        (int topExit, string topOutput, string topError) = DevScripts.RunScript("check-encoding", repository, environment: null, "--staged");
+        (int subExit, _, string subError) = DevScripts.RunScript("check-encoding", Path.Join(repository, "scripts"), environment: null, "--staged");
+        (int treeExit, string treeOutput, string treeError) = DevScripts.RunScript("check-encoding", repository, environment: null);
 
         Assert.True(topExit == 1, topOutput + topError);
         Assert.Contains("scripts/tool.sh:1:9: non-ASCII U+00E9", topError, StringComparison.Ordinal);
@@ -59,8 +59,8 @@ public sealed class StagedCheckTests : IDisposable
         DevScripts.Write(repository, "scripts/tool.sh", "echo café\n");
         DevScripts.Write(repository, "scripts/untracked.sh", "echo café\n");
 
-        (int stagedExit, string stagedOutput, string stagedError) = DevScripts.RunScript("check-encoding.cs", repository, environment: null, "--staged");
-        (int treeExit, _, string treeError) = DevScripts.RunScript("check-encoding.cs", repository, environment: null);
+        (int stagedExit, string stagedOutput, string stagedError) = DevScripts.RunScript("check-encoding", repository, environment: null, "--staged");
+        (int treeExit, _, string treeError) = DevScripts.RunScript("check-encoding", repository, environment: null);
 
         Assert.True(stagedExit == 0, stagedOutput + stagedError);
         Assert.Contains("[OK]", stagedOutput, StringComparison.Ordinal);
@@ -80,8 +80,8 @@ public sealed class StagedCheckTests : IDisposable
         DevScripts.Git(repository, "add", ".github");
         File.WriteAllText(build, agreed);
 
-        (int stagedExit, string stagedOutput, string stagedError) = DevScripts.RunScript("check-coverage-exclusions.cs", repository, environment: null, "--staged");
-        (int treeExit, string treeOutput, string treeError) = DevScripts.RunScript("check-coverage-exclusions.cs", repository, environment: null);
+        (int stagedExit, string stagedOutput, string stagedError) = DevScripts.RunScript("check-coverage-exclusions", repository, environment: null, "--staged");
+        (int treeExit, string treeOutput, string treeError) = DevScripts.RunScript("check-coverage-exclusions", repository, environment: null);
 
         Assert.True(stagedExit == 1, stagedOutput + stagedError);
         Assert.Contains("ParagonStats.Core.StagedOnly is filtered out of the local coverage gate", stagedError, StringComparison.Ordinal);
@@ -89,8 +89,8 @@ public sealed class StagedCheckTests : IDisposable
     }
 
     [Theory]
-    [InlineData("check-encoding.cs", "the staged file list is unknown")]
-    [InlineData("check-coverage-exclusions.cs", "not in the index")]
+    [InlineData("check-encoding", "the staged file list is unknown")]
+    [InlineData("check-coverage-exclusions", "not in the index")]
     public void A_staged_check_fails_when_git_cannot_read_the_index(string script, string reason)
     {
         string plain = Directory.CreateDirectory(Path.Join(_root, "not-a-repository")).FullName;
@@ -113,7 +113,7 @@ public sealed class StagedCheckTests : IDisposable
         string blob = DevScripts.Git(repository, "rev-parse", ":scripts/tool.sh");
         DevScripts.Delete(Path.Join(repository, ".git", "objects", blob[..2]));
 
-        (int exit, string output, string error) = DevScripts.RunScript("check-encoding.cs", repository, environment: null, "--staged");
+        (int exit, string output, string error) = DevScripts.RunScript("check-encoding", repository, environment: null, "--staged");
 
         Assert.True(exit == 2, output + error);
         Assert.Contains("[FAIL] git cannot read the staged content of scripts/tool.sh", error, StringComparison.Ordinal);
@@ -126,7 +126,7 @@ public sealed class StagedCheckTests : IDisposable
         DevScripts.Write(repository, "scripts/my tool é.sh", "echo café\n");
         DevScripts.Git(repository, "add", "scripts");
 
-        (int exit, string output, string error) = DevScripts.RunScript("check-encoding.cs", repository, environment: null, "--staged");
+        (int exit, string output, string error) = DevScripts.RunScript("check-encoding", repository, environment: null, "--staged");
 
         Assert.True(exit == 1, output + error);
         Assert.Contains("scripts/my tool ", error, StringComparison.Ordinal);
@@ -147,7 +147,7 @@ public sealed class StagedCheckTests : IDisposable
         DevScripts.Commit(repository);
         DevScripts.Git(repository, "update-index", "--cacheinfo", $"100644,{content},scripts/link.sh");
 
-        (int exit, string output, string error) = DevScripts.RunScript("check-encoding.cs", repository, environment: null, "--staged");
+        (int exit, string output, string error) = DevScripts.RunScript("check-encoding", repository, environment: null, "--staged");
 
         Assert.True(exit == 1, output + error);
         Assert.Contains("scripts/link.sh:1:9: non-ASCII U+00E9", error, StringComparison.Ordinal);

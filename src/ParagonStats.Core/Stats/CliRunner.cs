@@ -63,6 +63,7 @@ public static class CliRunner
         "  0  success",
         "  1  no chatlogs found, or no game location provided",
         "  2  bad usage",
+        "  3  unexpected error",
         string.Empty,
         "This tool only ever reads. It never writes to the game directory, and chat",
         "and other communication channels are never collected - they are recognised",

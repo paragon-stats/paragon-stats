@@ -4,6 +4,8 @@
     <TargetFramework>net10.0</TargetFramework>
     <!-- Surface trim/AOT violations at build time, not at the post-merge publish. -->
     <IsAotCompatible>true</IsAotCompatible>
+    <!-- The LibraryImport generator writes unsafe code for the console calls in Tui/Kernel32Console.cs; no authored code is unsafe. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <ItemGroup>

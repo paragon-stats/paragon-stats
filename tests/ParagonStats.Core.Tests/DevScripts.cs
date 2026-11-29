@@ -10,6 +10,8 @@ internal static class DevScripts
 {
     internal static readonly string RepositoryRoot = FindRoot(AppContext.BaseDirectory);
 
+    private static readonly char[] Separators = [Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar];
+
     /// <summary>
     /// Gets the sh git runs hooks with. On Windows that is Git for Windows' own,
     /// found from git's exec path (<c>&lt;Git&gt;/mingw64/libexec/git-core</c>).
@@ -17,6 +19,14 @@ internal static class DevScripts
     internal static string Shell => OperatingSystem.IsWindows()
         ? Path.GetFullPath(Path.Join(Run(RepositoryRoot, "git", input: null, environment: null, "--exec-path").Output.Trim(), "..", "..", "..", "usr", "bin", "sh.exe"))
         : "sh";
+
+    /// <summary>
+    /// Gets whether a path under the repository is build output or tool state, not
+    /// authored: obj/ holds generated code, bin/ holds copies.
+    /// </summary>
+    internal static bool IsBuildOutput(string path) =>
+        Path.GetRelativePath(RepositoryRoot, path).Split(Separators)
+            .Any(segment => segment is "obj" or "bin" or ".git" or ".claude");
 
     internal static (int Exit, string Output, string Error) Run(string directory, string program, string? input, IReadOnlyDictionary<string, string>? environment, params string[] arguments)
     {
@@ -76,7 +86,7 @@ internal static class DevScripts
         return (process.ExitCode, output.GetAwaiter().GetResult(), error.GetAwaiter().GetResult());
     }
 
-    /// <summary>Runs <c>dotnet run scripts/dev/&lt;script&gt; -- args</c> from a directory, under the repository's pinned SDK.</summary>
+    /// <summary>Runs <c>dotnet run scripts/dev/&lt;script&gt;/Program.cs -- args</c> from a directory, under the repository's pinned SDK.</summary>
     internal static (int Exit, string Output, string Error) RunScript(string script, string directory, IReadOnlyDictionary<string, string>? environment, params string[] arguments)
     {
         string pin = Path.Join(directory, "global.json");
@@ -85,7 +95,7 @@ internal static class DevScripts
             File.Copy(Path.Join(RepositoryRoot, "global.json"), pin);
         }
 
-        (int exit, string output, string error) = Run(directory, "dotnet", input: null, environment, ["run", Path.Join(RepositoryRoot, "scripts", "dev", script), "--", .. arguments]);
+        (int exit, string output, string error) = Run(directory, "dotnet", input: null, environment, ["run", Path.Join(RepositoryRoot, "scripts", "dev", script, "Program.cs"), "--", .. arguments]);
 
         // A script that does not compile exits 1 too, which must not read as the check's verdict.
         Assert.DoesNotContain("The build failed", output + error, StringComparison.Ordinal);
