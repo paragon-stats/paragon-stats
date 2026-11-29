@@ -60,8 +60,9 @@ linter set and the config cannot drift either.
 
 ## Code style
 
-Enforced by `.editorconfig` and analyzers (StyleCop, Meziantou). Warnings are errors — fix at
-the source rather than suppressing.
+Enforced by `.editorconfig` and analyzers (StyleCop, Meziantou, SonarAnalyzer.CSharp). Warnings
+are errors — fix at the source; nothing is suppressed (see the
+[C# guide](docs/style-guides/csharp.md#suppressions)).
 
 ## Guides
 
@@ -93,7 +94,10 @@ the source rather than suppressing.
 
 ## Code quality (SonarQube)
 
-CI scans every push/PR via SonarQube Cloud. Optional local tooling:
+CI scans every push/PR via SonarQube Cloud. The local build runs the same C# rules first:
+`Directory.Build.props` adds `SonarAnalyzer.CSharp` to every project and the root
+`.editorconfig` sets the profile's rules to warning, so a Sonar finding fails `dotnet build`.
+Optional local tooling:
 
 - **MCP servers** — two are useful here and both run as pinned Docker images:
   [`mcp/sonarqube`](https://hub.docker.com/r/mcp/sonarqube) and

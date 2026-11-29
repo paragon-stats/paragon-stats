@@ -1,15 +1,20 @@
 # C# style guide
 
 The enforced source of truth is [`.editorconfig`](../../.editorconfig) plus the
-StyleCop and Meziantou analyzers, with **warnings treated as errors**. Run
-`dotnet format` before committing. This page documents only what isn't obvious from
-the config.
+StyleCop, Meziantou and SonarAnalyzer.CSharp analyzers, with **warnings treated as
+errors**. Run `dotnet format` before committing. This page documents only what isn't
+obvious from the config.
+
+SonarAnalyzer.CSharp runs in every project through `Directory.Build.props`. The root
+`.editorconfig` raises the 348 rules of the SonarQube Cloud profile "Sonar way
+comprehensive" to warning, so a Sonar finding fails `dotnet build` before it reaches
+the server. Rules outside the profile keep the package default, which is off.
 
 ## Conventions
 
 - **Nullable reference types** are enabled everywhere; don't disable them locally.
-- Fix analyzer findings **at the source** — do not `#pragma`/suppress without a
-  written reason and (for pre-1.0 suppressions) a tracking issue.
+- Fix analyzer findings **at the source**; nothing is suppressed. See
+  [Suppressions](#suppressions).
 - File-scoped namespaces; `using` directives outside the namespace.
 - Private fields `_camelCase`; everything public PascalCase (see `.editorconfig`).
 
@@ -54,8 +59,12 @@ publish step in `release.yml`). Keep
 ## Patterns code scanning rejects
 
 CodeQL runs `security-and-quality` on every pull request, and the ruleset blocks a
-pull request that adds an alert. No analyzer in the local build reports these
-patterns, so they are review only until CI. Write the second form.
+pull request that adds an alert. The Sonar rules in the local build report most of
+these patterns first: `S3267` the filtering loop, `S2930` the undisposed local,
+`S1905` the redundant cast, `S1244` float equality, `S1854` the useless assignment,
+`S108` the empty block, `S1643` concatenation in a loop and `S1066` the nested `if`.
+`cs/path-combine` and `cs/linq/missed-select` are review only until CI. Write the
+second form.
 
 - **Filtering inside a loop** (`cs/linq/missed-where`, `cs/linq/missed-select`):
   a `foreach` whose body is an `if` that selects or skips elements, or starts with
@@ -93,7 +102,67 @@ patterns, so they are review only until CI. Write the second form.
   concatenating in a loop (`cs/string-concatenation-in-loop`); combine an `if`
   whose whole body is another `if` (`cs/nested-if-statements`).
 
-## Pre-1.0 suppressions
+### Generated code
 
-A few documentation/header rules are off until v1.0 — see `.editorconfig` and the
-tracking issue **#11**. Don't add new suppressions without updating that issue.
+Findings in generated files under `obj/`, such as the `[GeneratedRegex]` source, are
+not ours to edit. CodeQL ignores `paths-ignore` for a language analysed with a build,
+so the `codeql` workflow writes its results to disk and
+`scripts/ci/filter-sarif/Program.cs` removes each result whose path has an `obj`
+folder and is not a file git tracks, before the upload. A result in a committed file
+is always kept. The script's `--selftest` runs in the `build` workflow.
+
+## Suppressions
+
+Nothing is suppressed. A finding is fixed in code. Every way of hiding a finding
+counts as a suppression:
+
+- `#pragma warning disable`, `[SuppressMessage]` or `[UnconditionalSuppressMessage]`
+  in `src/` or `tests/`, and `<NoWarn>` in a project file: `SuppressionTests` fails
+  on each.
+- A rule switched off for a folder or a file in an `.editorconfig`, or its severity
+  lowered there.
+- A coverage exclusion, a Sonar exclusion or ignore, or a filter on analysis
+  results, beyond the [generated-code filter](#generated-code) and the entries in
+  the table below.
+- A code-scanning alert dismissed on the Security tab, or a Sonar issue accepted on
+  the server.
+
+When two enforced rules conflict at one site, the code is restructured, by
+extracting a method or writing a switch expression, until both pass. Neither rule
+is dropped or weakened.
+
+### The one exception
+
+The Windows console calls that switch on escape-sequence support,
+`GetStdHandle`, `GetConsoleMode` and `SetConsoleMode` in
+`src/ParagonStats.Core/Tui/Kernel32Console.cs`. There is no managed alternative,
+the classic console that `cmd.exe` still gets has the support off by default, and
+nothing detects reliably whether a console interprets escapes without asking the
+operating system. They are the only native calls in the repository.
+
+The calls use the source-generated `LibraryImport` form, so no `#pragma` is
+needed. The generator writes unsafe code, which is why
+`src/ParagonStats.Core/ParagonStats.Core.csproj` sets `AllowUnsafeBlocks`; no
+authored code is unsafe. `VirtualTerminal` reaches them through `IConsoleMode`, so
+`VirtualTerminalTests` drives every outcome, escape sequences enabled and each
+failure falling back to plain text, and the coverage gate and Sonar measure both
+classes.
+
+### Configuration still to be removed
+
+These entries switch rules off or leave code out of a measurement. They are not
+yet removed; each row is later work, and no entry is added to them.
+
+| Entry | Where | Reason recorded | What removes it |
+| --- | --- | --- | --- |
+| `SA1633`, `SA0001`, `SA1600` | root `.editorconfig` | File headers and XML documentation are off before v1.0 (#11) | Turning on `GenerateDocumentationFile`, documenting the public members and deciding the header at v1.0 (#11) |
+| `SA1309` | root `.editorconfig` | `_camelCase` private fields are the house convention | Renaming the private fields without the underscore, with the `_camelcase` naming rule |
+| `SA1101` | root `.editorconfig` | No `this.` qualification | Qualifying member access with `this.` |
+| `IDE0290` | root `.editorconfig` | Explicit constructors, not primary constructors | Converting the classes it reports to primary constructors |
+| `IDE0046` | root `.editorconfig` | It pushes returns into ternaries that `S3358` refuses | Restructuring each return it reports until both rules pass |
+| `CA1707`, `SA1202` | `tests/.editorconfig` | `Snake_case` test names; helpers placed where they read best | Renaming the test methods; ordering the test members |
+| The 19 `dotnet_naming_rule.*.severity = suggestion` lines and the code-style options at `:silent` or `:suggestion` | root `.editorconfig` | Not recorded; at those severities the build reports nothing | Raising each to `warning` and fixing what it reports, or deleting the options that contradict the house rules |
+| `-classfilters` `System.Text.RegularExpressions.Generated.*` and `ParagonStats.Core.Config.AppConfigContext`; `sonar.coverage.exclusions` `**/AppConfigContext.cs` | `build.yml`, `sonar.yml` | Generated code | A file filter on generated `*.g.cs` files in place of the class filters |
+| `sonar.coverage.exclusions` `**/Program.cs` | `sonar.yml` | The CLI entry point is outside the coverage report | A test that runs the entry point under coverage |
+| `sonar.coverage.exclusions` `scripts/**` | `sonar.yml` | The scripts run outside the solution and have no coverage report | Coverage for the scripts, or moving their logic into tested code |
+| `#:property RunAnalyzers=false`, `TreatWarningsAsErrors=false`, `EnforceCodeStyleInBuild=false` | the seven scripts in `scripts/dev/` and `tools/pr-summary.cs` | With the analyzers on, 13 findings remain that need a decision: `MA0048` in all eight, whose hyphenated file names cannot match the `Program` type top-level statements declare; `S4036` on the PATH lookup of `git`, `docker` and `pwsh`; `S5443` on Super-Linter's default container workspace `/tmp/lint` | Renaming each script to `<name>/Program.cs`, the shape `scripts/ci/filter-sarif` uses, and resolving the `S4036` and `S5443` findings |
