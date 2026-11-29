@@ -135,12 +135,12 @@ public sealed partial class AppConfigStore
         try
         {
             DateTime cutoff = DateTime.UtcNow - StaleAfter;
-            foreach (string leftover in Directory.EnumerateFiles(Path.GetDirectoryName(path)!, Path.GetFileName(path) + ".*" + TemporarySuffix))
+            string target = Path.GetFileName(path);
+            IEnumerable<string> stale = Directory.EnumerateFiles(Path.GetDirectoryName(path)!, target + ".*" + TemporarySuffix)
+                .Where(leftover => IsOwnTemporary(target, Path.GetFileName(leftover)) && File.GetLastWriteTimeUtc(leftover) < cutoff);
+            foreach (string leftover in stale)
             {
-                if (IsOwnTemporary(Path.GetFileName(path), Path.GetFileName(leftover)) && File.GetLastWriteTimeUtc(leftover) < cutoff)
-                {
-                    TryDelete(leftover);
-                }
+                TryDelete(leftover);
             }
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
