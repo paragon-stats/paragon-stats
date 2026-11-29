@@ -4,9 +4,8 @@
 
 Requires the .NET 10 SDK on **Windows x64** — the only platform CI verifies and the only RID
 the product ships. The code is portable enough to build elsewhere, but nothing checks that any
-more, so treat another dev host as unsupported. The tests and `verify-binary` also need
-PowerShell 7 (`pwsh`) on the `PATH`: the coverage gate's tests run the gate's own script with
-it, and skip, saying why, where it is missing. After cloning, run the bootstrap script — it
+more, so treat another dev host as unsupported. `verify-binary` also needs PowerShell 7
+(`pwsh`) on the `PATH` for its live-log step. After cloning, run the bootstrap script — it
 restores the .NET local tools, installs the Husky.Net hooks, and verifies the toolchain (signed
 commits are required):
 
