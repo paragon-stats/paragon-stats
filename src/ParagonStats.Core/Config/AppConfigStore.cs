@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 
 using ParagonStats.Core.Logging;
@@ -11,12 +12,25 @@ namespace ParagonStats.Core.Config;
 /// </summary>
 public sealed class AppConfigStore
 {
+    private const string TemporarySuffix = ".tmp";
+
+    /// <summary>A save takes well under a second; an hour-old temporary file belongs to no save in progress.</summary>
+    private static readonly TimeSpan StaleAfter = TimeSpan.FromHours(1);
+
     private readonly string _path;
+    private readonly Func<string> _temporaryName;
 
     public AppConfigStore(string path)
+        : this(path, () => string.Create(CultureInfo.InvariantCulture, $"{path}.{Environment.ProcessId}-{Guid.NewGuid():N}{TemporarySuffix}"))
+    {
+    }
+
+    /// <summary>Lets a test choose the temporary file's name; production uses a unique one per save.</summary>
+    internal AppConfigStore(string path, Func<string> temporaryName)
     {
         ArgumentNullException.ThrowIfNull(path);
         _path = path;
+        _temporaryName = temporaryName;
     }
 
     /// <summary>
@@ -63,16 +77,21 @@ public sealed class AppConfigStore
     /// </summary>
     public bool TrySaveGameRoot(string gameRoot)
     {
-        // One fixed name, so a file a failed save leaves behind is overwritten by
-        // the next save from any run. Two runs saving at once cannot move a half
-        // file: the writer holds it open without delete sharing until it is
-        // complete, so a move meanwhile fails and that run warns instead.
-        string temporary = _path + ".tmp";
+        // Each save writes a file of its own beside the target - the process id
+        // and a random part, ending in the one suffix the sweep recognises - so
+        // no leftover and no other run's save can stand in its way, and a save
+        // only ever deletes the file it created. The file is created new and held
+        // without sharing until it is complete; Windows, the only platform the
+        // tool ships for, enforces that, so no other process can open, move or
+        // delete it half-written, and only a whole file is moved into place.
+        string temporary = _temporaryName();
+        bool created = false;
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
-            using (FileStream stream = new(temporary, FileMode.Create, FileAccess.Write, FileShare.Read))
+            using (FileStream stream = new(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
+                created = true;
                 JsonSerializer.Serialize(stream, new AppConfig { GameRoot = Path.GetFullPath(gameRoot) }, AppConfigContext.Default.AppConfig);
 
                 // On disk before the move, so a power loss cannot leave a renamed but empty file.
@@ -80,25 +99,58 @@ public sealed class AppConfigStore
             }
 
             File.Move(temporary, _path, overwrite: true);
-            return true;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            Discard(temporary);
+            if (created)
+            {
+                TryDelete(temporary);
+            }
+
             return false;
         }
+
+        SweepStaleTemporaries(_path);
+        return true;
     }
 
-    /// <summary>Removes a temporary file, tolerating one that another process holds: the save has already failed and says so.</summary>
-    private static void Discard(string path)
+    /// <summary>
+    /// After a successful save, deletes this store's temporary files that were
+    /// last written more than <see cref="StaleAfter"/> ago: files a failed save
+    /// could not remove, each holding a game location. A younger one may be
+    /// another run's save in progress and is never touched. Best effort: every
+    /// failure is ignored, and none changes the save's result.
+    /// </summary>
+    internal static void SweepStaleTemporaries(string path)
     {
         try
         {
+            DateTime cutoff = DateTime.UtcNow - StaleAfter;
+            foreach (string leftover in Directory.EnumerateFiles(Path.GetDirectoryName(path)!, Path.GetFileName(path) + ".*" + TemporarySuffix))
+            {
+                if (File.GetLastWriteTimeUtc(leftover) < cutoff)
+                {
+                    TryDelete(leftover);
+                }
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // The folder could not be listed; leftovers wait for the next save.
+        }
+    }
+
+    /// <summary>Deletes a file, read-only or not, tolerating one another process holds.</summary>
+    private static void TryDelete(string path)
+    {
+        try
+        {
+            File.SetAttributes(path, FileAttributes.Normal);
             File.Delete(path);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            // Left behind for the next save to overwrite; failing the run over it would lose the replay.
+            // Left for a later sweep; failing the run over it would lose the replay.
         }
     }
 }

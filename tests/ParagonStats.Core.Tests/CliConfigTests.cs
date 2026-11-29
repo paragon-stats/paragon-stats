@@ -57,13 +57,15 @@ public sealed class CliConfigTests : IDisposable
         AppConfigStore store = new(ConfigPath);
         Assert.True(store.TrySaveGameRoot(@"C:\Games\Previous"));
 
-        // The new content cannot be written: a directory sits where the
-        // temporary file goes. A save that wrote the target in place would
-        // have replaced the previous location (or, interrupted, truncated it).
-        string temporary = ConfigPath + ".tmp";
+        // The new content cannot be written: a directory sits where this save's
+        // temporary file goes. A save that wrote the target in place would have
+        // replaced the previous location (or, interrupted, truncated it). The
+        // directory is not the save's own, so it is left alone.
+        string temporary = ConfigPath + ".fixed.tmp";
         Directory.CreateDirectory(temporary);
-        Assert.False(store.TrySaveGameRoot(@"C:\Games\Lost"));
+        Assert.False(new AppConfigStore(ConfigPath, () => temporary).TrySaveGameRoot(@"C:\Games\Lost"));
         Assert.Equal(@"C:\Games\Previous", store.LoadGameRoot());
+        Assert.True(Directory.Exists(temporary));
         Directory.Delete(temporary);
 
         // The new content is written but cannot be moved over a target that a
@@ -84,24 +86,74 @@ public sealed class CliConfigTests : IDisposable
         AppConfigStore store = new(ConfigPath);
         Assert.True(store.TrySaveGameRoot(@"C:\Games\Previous"));
 
-        // Another process (a scanner, say) holds the temporary file open and
-        // refuses to let it be moved or deleted: the move fails, and so does the
-        // clean-up. The save must still answer false, so the run warns and goes on.
-        string temporary = ConfigPath + ".tmp";
+        // Another process (a scanner, say) holds a file at the name this save
+        // would use. The save must still answer false, so the run warns and goes
+        // on, and it must not delete a file it did not create.
+        string temporary = ConfigPath + ".fixed.tmp";
         File.WriteAllText(temporary, string.Empty);
         using (new FileStream(temporary, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
         {
-            Assert.False(store.TrySaveGameRoot(@"C:\Games\Lost"));
+            Assert.False(new AppConfigStore(ConfigPath, () => temporary).TrySaveGameRoot(@"C:\Games\Lost"));
         }
 
         Assert.Equal(@"C:\Games\Previous", store.LoadGameRoot());
-
-        // The leftover, holding the location it failed to save, is overwritten
-        // by the next save from any run, so leftovers never accumulate.
         Assert.True(File.Exists(temporary));
-        Assert.True(new AppConfigStore(ConfigPath).TrySaveGameRoot(@"C:\Games\Next"));
-        Assert.Equal(@"C:\Games\Next", store.LoadGameRoot());
-        Assert.Equal([ConfigPath], Directory.GetFiles(Path.GetDirectoryName(ConfigPath)!));
+    }
+
+    [Fact]
+    public void A_read_only_leftover_never_blocks_a_save()
+    {
+        // The fixed name an earlier build used, and this store's own pattern,
+        // both read-only: each save writes a name of its own, so neither is in
+        // the way.
+        Directory.CreateDirectory(Path.GetDirectoryName(ConfigPath)!);
+        string[] leftovers = [ConfigPath + ".tmp", ConfigPath + ".1-fresh.tmp"];
+        foreach (string leftover in leftovers)
+        {
+            File.WriteAllText(leftover, "{}");
+            File.SetAttributes(leftover, FileAttributes.ReadOnly);
+        }
+
+        AppConfigStore store = new(ConfigPath);
+        Assert.True(store.TrySaveGameRoot(@"C:\Games\First"));
+        Assert.True(store.TrySaveGameRoot(@"C:\Games\Second"));
+        Assert.Equal(@"C:\Games\Second", store.LoadGameRoot());
+
+        foreach (string leftover in leftovers)
+        {
+            File.SetAttributes(leftover, FileAttributes.Normal);
+        }
+    }
+
+    [Fact]
+    public void A_successful_save_sweeps_old_leftovers_and_leaves_fresh_ones_and_its_result_never_depends_on_the_sweep()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(ConfigPath)!);
+        string old = ConfigPath + ".1-old.tmp";
+        string held = ConfigPath + ".2-held.tmp";
+        string fresh = ConfigPath + ".3-fresh.tmp";
+        foreach (string leftover in new[] { old, held, fresh })
+        {
+            File.WriteAllText(leftover, "{}");
+        }
+
+        File.SetAttributes(old, FileAttributes.ReadOnly);
+        File.SetLastWriteTimeUtc(old, DateTime.UtcNow.AddHours(-2));
+        File.SetLastWriteTimeUtc(held, DateTime.UtcNow.AddHours(-2));
+
+        // One old leftover cannot be deleted: the save still succeeds.
+        using (new FileStream(held, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            Assert.True(new AppConfigStore(ConfigPath).TrySaveGameRoot(@"C:\Games\Swept"));
+        }
+
+        Assert.False(File.Exists(old)); // old, read-only: swept
+        Assert.True(File.Exists(held)); // old but held: left, the save unaffected
+        Assert.True(File.Exists(fresh)); // possibly a rival run's live file: never touched
+        Assert.Equal(@"C:\Games\Swept", new AppConfigStore(ConfigPath).LoadGameRoot());
+
+        // A sweep that cannot even list the folder is ignored too.
+        AppConfigStore.SweepStaleTemporaries(Path.Join(_root, "gone", "config.json"));
     }
 
     [Fact]
