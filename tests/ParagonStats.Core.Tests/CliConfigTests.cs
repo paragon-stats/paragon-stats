@@ -512,14 +512,43 @@ public sealed class CliConfigTests : IDisposable
         using StringWriter inner = new();
         using TextWriter filtered = ConsoleText.Filter(inner);
 
-        filtered.Write("café\t");
-        filtered.Write('—');
+        filtered.Write("caf\u00e9\t");
+        filtered.Write('\u2014');
         filtered.WriteLine("ok");
-        filtered.Write(['x', 'ÿ'], 0, 2);
+        filtered.Write(['x', '\u00ff'], 0, 2);
+
+        // A written line is one line: a break inside it is not the writer's own.
+        filtered.WriteLine("reading x\rFAKE\nline");
+
+        // Composed multi-line output (the summary) keeps the breaks it intends.
+        filtered.Write("one\ntwo\r\n");
         filtered.Flush();
 
-        Assert.Equal("caf???ok" + Environment.NewLine + "x?", inner.ToString());
+        Assert.Equal("caf???ok" + Environment.NewLine + "x?" + "reading x?FAKE?line" + Environment.NewLine + "one\ntwo\r\n", inner.ToString());
         Assert.Equal(inner.Encoding, filtered.Encoding);
+    }
+
+    [Fact]
+    public void The_console_filter_makes_one_inner_write_per_call_and_keeps_the_inner_line_ending()
+    {
+        using CountingWriter inner = new() { NewLine = "\n" };
+        using TextWriter filtered = ConsoleText.Filter(inner);
+
+        filtered.Write("café");
+        filtered.Write(['a', 'ÿ', 'b'], 1, 2);
+        filtered.Write("span\t".AsSpan());
+        filtered.WriteLine("line");
+        filtered.WriteLine("span".AsSpan());
+        filtered.WriteLine();
+        filtered.WriteLine('\r');
+        filtered.WriteLine(['a', '\n']);
+        filtered.WriteLine(['-', 'b', '\r'], 1, 2);
+        filtered.Write('\n');
+        filtered.Write("\U0001F600"); // a surrogate pair is two unprintable chars
+
+        Assert.Equal("\n", filtered.NewLine);
+        Assert.Equal("caf??bspan?line\nspan\n\n?\na?\nb?\n\n??", inner.ToString());
+        Assert.Equal(0, inner.CharWrites);
     }
 
     [Fact]
@@ -527,7 +556,7 @@ public sealed class CliConfigTests : IDisposable
     {
         // docs/style-guides/encoding.md: everything written to a console is
         // printable ASCII, and a path is the one thing the user types into it.
-        string game = GameRoot("Héros");
+        string game = GameRoot("H\u00e9ros");
         using StringWriter banner = new();
         using StringWriter bannerError = new();
         Assert.Equal(0, CliRunner.Run([game], banner, bannerError, new CliEnvironment { ConfigPath = ConfigPath }));
@@ -535,10 +564,10 @@ public sealed class CliConfigTests : IDisposable
 
         using StringWriter failure = new();
         using StringWriter failureError = new();
-        Assert.Equal(1, CliRunner.Run([Path.Join(_root, "néant")], failure, failureError, new CliEnvironment { ConfigPath = ConfigPath }));
+        Assert.Equal(1, CliRunner.Run([Path.Join(_root, "n\u00e9ant")], failure, failureError, new CliEnvironment { ConfigPath = ConfigPath }));
         Assert.Contains("n?ant", failureError.ToString(), StringComparison.Ordinal);
 
-        new AppConfigStore(ConfigPath).TrySaveGameRoot(Path.Join(_root, "déplacé"));
+        new AppConfigStore(ConfigPath).TrySaveGameRoot(Path.Join(_root, "d\u00e9plac\u00e9"));
         using StringWriter prompt = new();
         using StringWriter promptError = new();
         Assert.Equal(1, CliRunner.Run([], prompt, promptError, new CliEnvironment { ConfigPath = ConfigPath }));
@@ -547,6 +576,38 @@ public sealed class CliConfigTests : IDisposable
         foreach (string text in new[] { banner.ToString(), bannerError.ToString(), failure.ToString(), failureError.ToString(), prompt.ToString(), promptError.ToString() })
         {
             Assert.All(text, static symbol => Assert.True(symbol is (>= ' ' and <= '~') or '\r' or '\n', $"U+{(int)symbol:X4}"));
+        }
+    }
+
+    [Theory]
+    [InlineData("\r")]
+    [InlineData("\n")]
+    public void A_line_break_inside_a_path_or_option_never_reaches_the_console(string lineBreak)
+    {
+        // A carriage return would overwrite the line on screen and a line feed
+        // would forge a new one. Windows refuses both in a file name, so no real
+        // directory carries one into the banner; the option, the not-found error
+        // and a configured location can.
+        string forged = "x" + lineBreak + "FAKE";
+        using StringWriter optionOutput = new();
+        using StringWriter optionError = new();
+        Assert.Equal(2, CliRunner.Run(["--" + forged], optionOutput, optionError, new CliEnvironment { ConfigPath = ConfigPath }));
+        Assert.Contains("unknown option: --x?FAKE", optionError.ToString(), StringComparison.Ordinal);
+
+        using StringWriter missingOutput = new();
+        using StringWriter missingError = new();
+        Assert.Equal(1, CliRunner.Run([Path.Join(_root, forged)], missingOutput, missingError, new CliEnvironment { ConfigPath = ConfigPath }));
+        Assert.Contains("x?FAKE", missingError.ToString(), StringComparison.Ordinal);
+
+        new AppConfigStore(ConfigPath).TrySaveGameRoot(Path.Join(_root, forged));
+        using StringWriter prompt = new();
+        using StringWriter promptError = new();
+        Assert.Equal(1, CliRunner.Run([], prompt, promptError, new CliEnvironment { ConfigPath = ConfigPath }));
+        Assert.Contains("x?FAKE)", prompt.ToString(), StringComparison.Ordinal);
+
+        foreach (string text in new[] { optionOutput.ToString(), optionError.ToString(), missingOutput.ToString(), missingError.ToString(), prompt.ToString(), promptError.ToString() })
+        {
+            Assert.All(text.Split(Environment.NewLine), static line => Assert.False(line.Contains('\r', StringComparison.Ordinal) || line.Contains('\n', StringComparison.Ordinal), line));
         }
     }
 
@@ -567,5 +628,22 @@ public sealed class CliConfigTests : IDisposable
         Assert.Equal(0, exit); // the replay still runs
         Assert.Contains("could not save the game location", error.ToString(), StringComparison.Ordinal);
         Assert.DoesNotContain("could not save", output.ToString(), StringComparison.Ordinal);
+    }
+
+    /// <summary>Counts single-character writes: on a console each can be a separate write.</summary>
+    private sealed class CountingWriter : StringWriter
+    {
+        public CountingWriter()
+            : base(CultureInfo.InvariantCulture)
+        {
+        }
+
+        public int CharWrites { get; private set; }
+
+        public override void Write(char value)
+        {
+            CharWrites++;
+            base.Write(value);
+        }
     }
 }
