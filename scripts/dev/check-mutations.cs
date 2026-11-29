@@ -37,6 +37,9 @@
 
 using System.Diagnostics;
 
+const string Survived = "survived";
+const string Unusable = "unusable";
+
 string core = Path.Combine("src", "ParagonStats.Core");
 string cliEnvironment = Path.Combine(core, "Stats", "CliEnvironment.cs");
 string tuiHost = Path.Combine(core, "Tui", "TuiHost.cs");
@@ -83,16 +86,28 @@ string tuiHost = Path.Combine(core, "Tui", "TuiHost.cs");
         "A_forced_run_pins_the_client_count_so_a_golden_never_depends_on_what_else_is_open"),
 ];
 
-int survived = 0;
-int unusable = 0;
+string[] verdicts = [.. mutations.Select(mutation => Mutate(mutation.Label, mutation.File, mutation.Original, mutation.Mutated, mutation.Test))];
+int survived = verdicts.Count(verdict => string.Equals(verdict, Survived, StringComparison.Ordinal));
+int unusable = verdicts.Count(verdict => string.Equals(verdict, Unusable, StringComparison.Ordinal));
 
-foreach ((string label, string file, string original, string mutated, string test) in mutations)
+Console.WriteLine();
+if (survived == 0 && unusable == 0)
+{
+    Console.WriteLine($"[OK] all {mutations.Length} mutations caught.");
+    return 0;
+}
+
+Console.WriteLine($"{survived} survived, {unusable} unusable, of {mutations.Length}.");
+return 1;
+
+// Applies one mutation, runs its test, restores the file, and prints the line for it.
+// Returns "caught", "survived" or "unusable".
+static string Mutate(string label, string file, string original, string mutated, string test)
 {
     if (!File.Exists(file))
     {
         Console.WriteLine($"[??] {label}: {file} not found");
-        unusable++;
-        continue;
+        return Unusable;
     }
 
     string source = File.ReadAllText(file);
@@ -102,8 +117,7 @@ foreach ((string label, string file, string original, string mutated, string tes
         // finding, not a pass: the mutation set has to be maintained with the
         // code it guards, or it quietly stops guarding anything.
         Console.WriteLine($"[??] {label}: anchor text no longer present in {file}");
-        unusable++;
-        continue;
+        return Unusable;
     }
 
     File.WriteAllText(file, source.Replace(original, mutated, StringComparison.Ordinal));
@@ -116,17 +130,17 @@ foreach ((string label, string file, string original, string mutated, string tes
         if (broke)
         {
             Console.WriteLine($"[!!] {label}: BUILD FAILED - this is not a kill, the mutation is unusable");
-            unusable++;
+            return Unusable;
         }
-        else if (code != 0)
+
+        if (code != 0)
         {
             Console.WriteLine($"[OK] {label}: caught by {test}");
+            return "caught";
         }
-        else
-        {
-            Console.WriteLine($"[XX] {label}: SURVIVED - {test} passed with the code broken");
-            survived++;
-        }
+
+        Console.WriteLine($"[XX] {label}: SURVIVED - {test} passed with the code broken");
+        return Survived;
     }
     finally
     {
@@ -134,22 +148,13 @@ foreach ((string label, string file, string original, string mutated, string tes
     }
 }
 
-Console.WriteLine();
-if (survived == 0 && unusable == 0)
-{
-    Console.WriteLine($"[OK] all {mutations.Length} mutations caught.");
-    return 0;
-}
-
-Console.WriteLine($"{survived} survived, {unusable} unusable, of {mutations.Length}.");
-return 1;
-
 static (int Code, string Output) Run(string file, string arguments)
 {
     ProcessStartInfo info = new(file, arguments)
     {
         RedirectStandardOutput = true,
         RedirectStandardError = true,
+        UseShellExecute = false,
     };
 
     using Process process = Process.Start(info)!;

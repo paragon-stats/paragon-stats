@@ -13,6 +13,7 @@
 #:property EnforceCodeStyleInBuild=false
 #:property RunAnalyzers=false
 
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Text;
 
@@ -20,14 +21,39 @@ string[] roots = ["scripts", Path.Combine("src", "ParagonStats.Cli")];
 string[] extensions = [".cs", ".sh", ".ps1"];
 
 List<(string Path, string Text)> files = [];
-if (args.Contains("--staged"))
+if (args.Contains("--staged", StringComparer.Ordinal))
 {
-    // The commit judges the index, not the disk. --no-relative and the top-level
-    // pathspecs give the same top-level paths from any folder; ACMT keeps files the
-    // commit adds, copies, modifies or changes the type of.
+    int? failed = ReadStaged(extensions, files);
+    if (failed is not null)
+    {
+        return failed.Value;
+    }
+}
+else
+{
+    files.AddRange(ReadTree(roots, extensions));
+}
+
+return Report(Offences(files));
+
+// The commit judges the index, not the disk. Returns the exit code when git cannot
+// say what is staged or cannot return a staged file, and null once every file is read.
+static int? ReadStaged(string[] extensions, List<(string Path, string Text)> files)
+{
+    // --no-relative and the top-level pathspecs give the same top-level paths from any
+    // folder; ACMT keeps files the commit adds, copies, modifies or changes the type of.
     (int code, byte[] listing, string error) = Git(
-        "diff", "--cached", "--raw", "--no-abbrev", "--no-renames", "--no-relative", "--diff-filter=ACMT", "-z",
-        "--", ":/scripts", ":/src/ParagonStats.Cli");
+        "diff",
+        "--cached",
+        "--raw",
+        "--no-abbrev",
+        "--no-renames",
+        "--no-relative",
+        "--diff-filter=ACMT",
+        "-z",
+        "--",
+        ":/scripts",
+        ":/src/ParagonStats.Cli");
     if (code != 0)
     {
         Console.Error.WriteLine($"[FAIL] git diff --cached exited {code}; the staged file list is unknown. {error.Trim()}");
@@ -41,7 +67,7 @@ if (args.Contains("--staged"))
     {
         string[] meta = records[i].Split(' ');
         string path = records[i + 1];
-        if (meta[1] is not ("100644" or "100755") || !extensions.Contains(Path.GetExtension(path)))
+        if (meta[1] is not ("100644" or "100755") || !extensions.Contains(Path.GetExtension(path), StringComparer.Ordinal))
         {
             continue;
         }
@@ -57,56 +83,56 @@ if (args.Contains("--staged"))
         using StreamReader reader = new(new MemoryStream(blob), Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
         files.Add((path, reader.ReadToEnd()));
     }
+
+    return null;
 }
-else
-{
-    foreach (string root in roots.Where(Directory.Exists))
-    {
-        foreach (string path in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
-        {
-            if (extensions.Contains(Path.GetExtension(path)))
-            {
-                // The default reader detects + strips a leading UTF-8 BOM.
-                files.Add((path.Replace('\\', '/'), File.ReadAllText(path)));
-            }
-        }
-    }
-}
+
+// The default reader detects + strips a leading UTF-8 BOM.
+static IEnumerable<(string Path, string Text)> ReadTree(string[] roots, string[] extensions) =>
+    roots.Where(Directory.Exists)
+        .SelectMany(root => Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
+        .Where(path => extensions.Contains(Path.GetExtension(path), StringComparer.Ordinal))
+        .Select(path => (path.Replace('\\', '/'), File.ReadAllText(path)));
 
 // The scan sees characters (one offence per visible glyph, editor-accurate column) - not bytes.
-List<string> offences = [];
-foreach ((string path, string text) in files)
+static List<string> Offences(List<(string Path, string Text)> files)
 {
-    using StringReader lines = new(text);
-    int lineNumber = 0;
-    for (string? line = lines.ReadLine(); line is not null; line = lines.ReadLine())
+    List<string> offences = [];
+    foreach ((string path, string text) in files)
     {
-        lineNumber++;
-        for (int col = 0; col < line.Length; col++)
+        using StringReader lines = new(text);
+        int lineNumber = 0;
+        for (string? line = lines.ReadLine(); line is not null; line = lines.ReadLine())
         {
-            char c = line[col];
-            if (c != '\t' && (c < ' ' || c > '~'))
-            {
-                offences.Add($"{path}:{lineNumber}:{col + 1}: non-ASCII U+{(int)c:X4}");
-            }
+            lineNumber++;
+            int number = lineNumber;
+            offences.AddRange(line
+                .Select((symbol, column) => (Symbol: symbol, Column: column))
+                .Where(entry => entry.Symbol != '\t' && (entry.Symbol < ' ' || entry.Symbol > '~'))
+                .Select(entry => $"{path}:{number}:{entry.Column + 1}: non-ASCII U+{(int)entry.Symbol:X4}"));
         }
     }
+
+    return offences;
 }
 
-if (offences.Count > 0)
+static int Report(List<string> offences)
 {
-    Console.Error.WriteLine("[FAIL] non-ASCII characters in script/CLI output source:");
-    foreach (string offence in offences)
+    if (offences.Count > 0)
     {
-        Console.Error.WriteLine($"  {offence}");
+        Console.Error.WriteLine("[FAIL] non-ASCII characters in script/CLI output source:");
+        foreach (string offence in offences)
+        {
+            Console.Error.WriteLine($"  {offence}");
+        }
+
+        Console.Error.WriteLine("Keep output in these paths ASCII - see docs/style-guides/encoding.md.");
+        return 1;
     }
 
-    Console.Error.WriteLine("Keep output in these paths ASCII - see docs/style-guides/encoding.md.");
-    return 1;
+    Console.WriteLine("[OK] script/CLI output source is ASCII-clean.");
+    return 0;
 }
-
-Console.WriteLine("[OK] script/CLI output source is ASCII-clean.");
-return 0;
 
 // Arguments as a list, so a path with a space stays one argument; output as bytes, as git wrote it.
 static (int Code, byte[] Output, string Error) Git(params string[] arguments)
@@ -126,7 +152,7 @@ static (int Code, byte[] Output, string Error) Git(params string[] arguments)
         git.WaitForExit();
         return (git.ExitCode, output.ToArray(), error.GetAwaiter().GetResult());
     }
-    catch (System.ComponentModel.Win32Exception exception)
+    catch (Win32Exception exception)
     {
         return (127, [], exception.Message);
     }

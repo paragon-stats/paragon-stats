@@ -26,28 +26,127 @@
 #:property EnforceCodeStyleInBuild=false
 #:property RunAnalyzers=false
 
+using System.ComponentModel;
 using System.Text.RegularExpressions;
 
-string buildWorkflow = Path.Combine(".github", "workflows", "build.yml");
-string sonarWorkflow = Path.Combine(".github", "workflows", "sonar.yml");
+return Check(args.Contains("--staged", StringComparer.Ordinal));
 
-// Entries that legitimately live on one side only. Each needs a reason, so the
-// list cannot quietly become the place drift goes to hide.
-Dictionary<string, string> classFilterOnly = new(StringComparer.Ordinal)
+static int Check(bool staged)
 {
-    ["System.Text.RegularExpressions.Generated.*"] = "generated regex internals: no source file to glob",
-};
+    string buildWorkflow = Path.Combine(".github", "workflows", "build.yml");
+    string sonarWorkflow = Path.Combine(".github", "workflows", "sonar.yml");
 
-Dictionary<string, string> sonarOnly = new(StringComparer.Ordinal)
+    List<string> problems = [];
+    string build = Read(buildWorkflow, staged, problems);
+    string sonar = Read(sonarWorkflow, staged, problems);
+    if (problems.Count > 0)
+    {
+        foreach (string missing in problems)
+        {
+            Console.Error.WriteLine($"[FAIL] {missing}");
+        }
+
+        return 2;
+    }
+
+    Match classFilters = Regex.Match(build, @"-classfilters:""(?<list>[^""]*)""", RegexOptions.None, TimeSpan.FromSeconds(1));
+    Match coverageExclusions = Regex.Match(sonar, @"sonar\.coverage\.exclusions=""(?<list>[^""]*)""", RegexOptions.None, TimeSpan.FromSeconds(1));
+
+    if (!classFilters.Success)
+    {
+        Console.Error.WriteLine($"[FAIL] {buildWorkflow}: no -classfilters: setting found.");
+        return 2;
+    }
+
+    if (!coverageExclusions.Success)
+    {
+        Console.Error.WriteLine($"[FAIL] {sonarWorkflow}: no sonar.coverage.exclusions setting found.");
+        return 2;
+    }
+
+    // A class filter is "-Some.Namespace.Type"; the leading '-' means exclude.
+    string[] filtered = classFilters.Groups["list"].Value
+        .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+        .Where(entry => entry.StartsWith('-'))
+        .Select(entry => entry[1..])
+        .ToArray();
+
+    string[] excluded = coverageExclusions.Groups["list"].Value
+        .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+        .ToArray();
+
+    problems.AddRange(UnmatchedFilters(filtered, excluded, buildWorkflow, sonarWorkflow));
+    problems.AddRange(UnmatchedGlobs(filtered, excluded, buildWorkflow));
+    return Report(problems, filtered.Length, excluded.Length);
+}
+
+// Every class filter needs the glob for the file its type lives in.
+static IEnumerable<string> UnmatchedFilters(string[] filtered, string[] excluded, string buildWorkflow, string sonarWorkflow)
 {
-    ["scripts/**"] = "tooling scripts are not in the coverage report at all",
-    ["**/Program.cs"] = "entry point: excluded from coverage, not a filtered type",
-};
+    // Entries that legitimately live on one side only. Each needs a reason, so the
+    // list cannot quietly become the place drift goes to hide.
+    Dictionary<string, string> classFilterOnly = new(StringComparer.Ordinal)
+    {
+        ["System.Text.RegularExpressions.Generated.*"] = "generated regex internals: no source file to glob",
+    };
 
-List<string> problems = [];
-bool staged = args.Contains("--staged");
+    return filtered
+        .Where(type => !classFilterOnly.ContainsKey(type))
+        .Select(type => (Type: type, Expected: $"**/{type[(type.LastIndexOf('.') + 1)..]}.cs"))
+        .Where(entry => !excluded.Contains(entry.Expected, StringComparer.Ordinal))
+        .Select(entry =>
+            $"{entry.Type} is filtered out of the local coverage gate but not out of Sonar's."
+            + $" Add {entry.Expected} to sonar.coverage.exclusions in {sonarWorkflow},"
+            + $" or drop the class filter in {buildWorkflow}.");
+}
 
-string Read(string path)
+// Every Sonar glob needs a class filter for the type its file declares.
+static IEnumerable<string> UnmatchedGlobs(string[] filtered, string[] excluded, string buildWorkflow)
+{
+    Dictionary<string, string> sonarOnly = new(StringComparer.Ordinal)
+    {
+        ["scripts/**"] = "tooling scripts are not in the coverage report at all",
+        ["**/Program.cs"] = "entry point: excluded from coverage, not a filtered type",
+    };
+
+    foreach (string glob in excluded.Where(glob => !sonarOnly.ContainsKey(glob)))
+    {
+        Match file = Regex.Match(glob, @"^\*\*/(?<type>[A-Za-z0-9_]+)\.cs$", RegexOptions.None, TimeSpan.FromSeconds(1));
+        if (!file.Success)
+        {
+            yield return $"{glob}: not a **/Type.cs glob and not in the sonar-only list. Add a reason there if it belongs.";
+            continue;
+        }
+
+        string type = file.Groups["type"].Value;
+        if (!filtered.Any(entry => entry.EndsWith('.' + type, StringComparison.Ordinal) || string.Equals(entry, type, StringComparison.Ordinal)))
+        {
+            yield return $"{glob} is excluded from Sonar's coverage but the type is still measured by the local gate."
+                + $" Add a -{type} class filter in {buildWorkflow}, or drop the Sonar exclusion.";
+        }
+    }
+}
+
+static int Report(List<string> problems, int filterCount, int globCount)
+{
+    if (problems.Count > 0)
+    {
+        Console.Error.WriteLine("[FAIL] the two coverage exclusion lists disagree:");
+        foreach (string problem in problems)
+        {
+            Console.Error.WriteLine($"  {problem}");
+        }
+
+        Console.Error.WriteLine();
+        Console.Error.WriteLine("Both tools must tell the same story about what is not measured.");
+        return 1;
+    }
+
+    Console.WriteLine($"[OK] coverage exclusions agree ({filterCount} class filter(s), {globCount} Sonar glob(s)).");
+    return 0;
+}
+
+static string Read(string path, bool staged, List<string> problems)
 {
     if (staged)
     {
@@ -62,100 +161,6 @@ string Read(string path)
 
     return File.ReadAllText(path);
 }
-
-string build = Read(buildWorkflow);
-string sonar = Read(sonarWorkflow);
-if (problems.Count > 0)
-{
-    foreach (string missing in problems)
-    {
-        Console.Error.WriteLine($"[FAIL] {missing}");
-    }
-
-    return 2;
-}
-
-Match classFilters = Regex.Match(build, @"-classfilters:""(?<list>[^""]*)""");
-Match coverageExclusions = Regex.Match(sonar, @"sonar\.coverage\.exclusions=""(?<list>[^""]*)""");
-
-if (!classFilters.Success)
-{
-    Console.Error.WriteLine($"[FAIL] {buildWorkflow}: no -classfilters: setting found.");
-    return 2;
-}
-
-if (!coverageExclusions.Success)
-{
-    Console.Error.WriteLine($"[FAIL] {sonarWorkflow}: no sonar.coverage.exclusions setting found.");
-    return 2;
-}
-
-// A class filter is "-Some.Namespace.Type"; the leading '-' means exclude.
-string[] filtered = classFilters.Groups["list"].Value
-    .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-    .Where(entry => entry.StartsWith('-'))
-    .Select(entry => entry[1..])
-    .ToArray();
-
-string[] excluded = coverageExclusions.Groups["list"].Value
-    .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-    .ToArray();
-
-foreach (string type in filtered)
-{
-    if (classFilterOnly.ContainsKey(type))
-    {
-        continue;
-    }
-
-    string expected = $"**/{type[(type.LastIndexOf('.') + 1)..]}.cs";
-    if (!excluded.Contains(expected, StringComparer.Ordinal))
-    {
-        problems.Add(
-            $"{type} is filtered out of the local coverage gate but not out of Sonar's."
-            + $" Add {expected} to sonar.coverage.exclusions in {sonarWorkflow},"
-            + $" or drop the class filter in {buildWorkflow}.");
-    }
-}
-
-foreach (string glob in excluded)
-{
-    if (sonarOnly.ContainsKey(glob))
-    {
-        continue;
-    }
-
-    Match file = Regex.Match(glob, @"^\*\*/(?<type>[A-Za-z0-9_]+)\.cs$");
-    if (!file.Success)
-    {
-        problems.Add($"{glob}: not a **/Type.cs glob and not in the sonar-only list. Add a reason there if it belongs.");
-        continue;
-    }
-
-    string type = file.Groups["type"].Value;
-    if (!filtered.Any(entry => entry.EndsWith('.' + type, StringComparison.Ordinal) || string.Equals(entry, type, StringComparison.Ordinal)))
-    {
-        problems.Add(
-            $"{glob} is excluded from Sonar's coverage but the type is still measured by the local gate."
-            + $" Add a -{type} class filter in {buildWorkflow}, or drop the Sonar exclusion.");
-    }
-}
-
-if (problems.Count > 0)
-{
-    Console.Error.WriteLine("[FAIL] the two coverage exclusion lists disagree:");
-    foreach (string problem in problems)
-    {
-        Console.Error.WriteLine($"  {problem}");
-    }
-
-    Console.Error.WriteLine();
-    Console.Error.WriteLine("Both tools must tell the same story about what is not measured.");
-    return 1;
-}
-
-Console.WriteLine($"[OK] coverage exclusions agree ({filtered.Length} class filter(s), {excluded.Length} Sonar glob(s)).");
-return 0;
 
 // The file as staged; git reads ":<path>" from the top of the tree whatever the folder.
 // Arguments as a list, so the path stays one argument.
@@ -183,7 +188,7 @@ static string ReadStaged(string path, List<string> problems)
 
         problems.Add($"{path}: not in the index, or git cannot read it ({error.GetAwaiter().GetResult().Trim()})");
     }
-    catch (System.ComponentModel.Win32Exception exception)
+    catch (Win32Exception exception)
     {
         problems.Add($"{path}: git could not start ({exception.Message})");
     }

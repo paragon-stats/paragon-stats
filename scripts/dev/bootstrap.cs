@@ -12,29 +12,50 @@
 #:property EnforceCodeStyleInBuild=false
 #:property RunAnalyzers=false
 
+using System.ComponentModel;
 using System.Diagnostics;
 
-bool verify = args.Contains("--verify");
+bool verify = args.Contains("--verify", StringComparer.Ordinal);
 
+if (!GitFound())
+{
+    return 1;
+}
+
+return verify ? Verify() : SetUp();
+
+static bool GitFound()
+{
+    if (!string.IsNullOrWhiteSpace(Capture("git", "--version")))
+    {
+        return true;
+    }
+
+    Console.Error.WriteLine("[FAIL] git not found on PATH.");
+    return false;
+}
+
+// A program that cannot start exits 127, as a shell reports it.
 static int Run(string file, string fileArgs)
 {
     try
     {
-        using var proc = Process.Start(new ProcessStartInfo(file, fileArgs) { UseShellExecute = false })!;
+        using Process proc = Process.Start(new ProcessStartInfo(file, fileArgs) { UseShellExecute = false })!;
         proc.WaitForExit();
         return proc.ExitCode;
     }
-    catch
+    catch (Win32Exception)
     {
         return 127;
     }
 }
 
+// Empty when the program cannot start.
 static string Capture(string file, string fileArgs)
 {
     try
     {
-        using var proc = Process.Start(new ProcessStartInfo(file, fileArgs)
+        using Process proc = Process.Start(new ProcessStartInfo(file, fileArgs)
         {
             RedirectStandardOutput = true,
             RedirectStandardError = true,
@@ -44,7 +65,7 @@ static string Capture(string file, string fileArgs)
         proc.WaitForExit();
         return output;
     }
-    catch
+    catch (Win32Exception)
     {
         return string.Empty;
     }
@@ -56,13 +77,7 @@ static bool SigningConfigured() =>
 static bool HooksInstalled() =>
     Capture("git", "config --get core.hooksPath").Replace('\\', '/').EndsWith(".husky", StringComparison.Ordinal);
 
-if (string.IsNullOrWhiteSpace(Capture("git", "--version")))
-{
-    Console.Error.WriteLine("[FAIL] git not found on PATH.");
-    return 1;
-}
-
-if (verify)
+static int Verify()
 {
     List<string> problems = [];
     if (!HooksInstalled())
@@ -107,37 +122,40 @@ if (verify)
     return 0;
 }
 
-Console.WriteLine("[INFO] restoring .NET local tools ...");
-if (Run("dotnet", "tool restore") != 0)
+static int SetUp()
 {
-    return 1;
-}
+    Console.WriteLine("[INFO] restoring .NET local tools ...");
+    if (Run("dotnet", "tool restore") != 0)
+    {
+        return 1;
+    }
 
-Console.WriteLine("[INFO] installing Husky.Net git hooks ...");
-if (Run("dotnet", "husky install") != 0)
-{
-    return 1;
-}
+    Console.WriteLine("[INFO] installing Husky.Net git hooks ...");
+    if (Run("dotnet", "husky install") != 0)
+    {
+        return 1;
+    }
 
-// git cannot distribute config to clones, so bootstrap is the only honest place to
-// apply it. It points .git/config at the repo's tracked .gitconfig rather than
-// writing individual settings, so the settings themselves stay versioned and a new
-// one needs no change here. Advisory: never block an otherwise-working setup.
-Console.WriteLine("[INFO] including the repo .gitconfig ...");
-if (Run("git", "config --local include.path ../.gitconfig") != 0)
-{
-    Console.Error.WriteLine(
-        "[WARN] could not set include.path - the repo's .gitconfig will not apply. " +
-        "Pushing a new branch will ask for --set-upstream.");
-}
+    // git cannot distribute config to clones, so bootstrap is the only honest place to
+    // apply it. It points .git/config at the repo's tracked .gitconfig rather than
+    // writing individual settings, so the settings themselves stay versioned and a new
+    // one needs no change here. Advisory: never block an otherwise-working setup.
+    Console.WriteLine("[INFO] including the repo .gitconfig ...");
+    if (Run("git", "config --local include.path ../.gitconfig") != 0)
+    {
+        Console.Error.WriteLine(
+            "[WARN] could not set include.path - the repo's .gitconfig will not apply. " +
+            "Pushing a new branch will ask for --set-upstream.");
+    }
 
-// Signed commits are required by the repo ruleset - block until configured.
-if (!SigningConfigured())
-{
-    Console.Error.WriteLine(
-        "[FAIL] commit.gpgsign != true - signed commits are required. Configure signing, then re-run.");
-    return 1;
-}
+    // Signed commits are required by the repo ruleset - block until configured.
+    if (!SigningConfigured())
+    {
+        Console.Error.WriteLine(
+            "[FAIL] commit.gpgsign != true - signed commits are required. Configure signing, then re-run.");
+        return 1;
+    }
 
-Console.WriteLine("[OK] dev environment ready.");
-return 0;
+    Console.WriteLine("[OK] dev environment ready.");
+    return 0;
+}

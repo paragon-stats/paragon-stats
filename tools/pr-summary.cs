@@ -17,84 +17,133 @@
 #:property RunAnalyzers=false
 
 using System.Diagnostics;
+using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 
+using Commit = (string Sha, string Type, string? Scope, string Summary, System.Collections.Generic.IReadOnlyList<int> Issues);
+using IssueInfo = (int Number, string Title, string Objective, string Acceptance);
+
 const string Start = "<!-- auto-summary:start -->";
 const string End = "<!-- auto-summary:end -->";
+const string AcceptanceHeading = "#### ✅ Acceptance Criteria";
 
-if (args.Contains("--selftest"))
+if (args.Contains("--selftest", StringComparer.Ordinal))
 {
     return SelfTest();
 }
 
-string? pr = null;
-bool dryRun = false;
-for (int i = 0; i < args.Length; i++)
-{
-    if (args[i] == "--pr" && i + 1 < args.Length) pr = args[++i];
-    else if (args[i] == "--dry-run") dryRun = true;
-}
+return Summarize(args);
 
-if (pr is null)
+static int Summarize(string[] args)
 {
-    Console.Error.WriteLine("usage: --pr <N> [--dry-run] | --selftest");
-    return 2;
-}
-
-// CI sets GITHUB_REPOSITORY; locally fall back to the checkout's remote, and
-// fail with usage rather than a stack trace when neither is available.
-string? repo = Environment.GetEnvironmentVariable("GITHUB_REPOSITORY");
-if (string.IsNullOrEmpty(repo))
-{
-    try
+    (string? prNumber, bool dryRun) = ParseArguments(args);
+    if (prNumber is null)
     {
-        repo = Run("gh", "repo view --json nameWithOwner --jq .nameWithOwner").Trim();
+        Console.Error.WriteLine("usage: --pr <N> [--dry-run] | --selftest");
+        return 2;
     }
-    catch (InvalidOperationException)
+
+    string? repo = Repository();
+    if (repo is null)
     {
         Console.Error.WriteLine("cannot determine the repository: set GITHUB_REPOSITORY or run inside a repo clone");
         return 2;
     }
-}
 
-var commits = GetCommits(repo, pr);
-var issueNumbers = commits.SelectMany(c => c.Issues).Distinct().OrderBy(n => n).ToList();
-var issues = issueNumbers.ToDictionary(n => n, n => FetchIssue(repo, n));
+    List<Commit> commits = GetCommits(repo, prNumber);
+    Dictionary<int, IssueInfo> issues = commits
+        .SelectMany(commit => commit.Issues)
+        .Distinct()
+        .Order()
+        .ToDictionary(number => number, number => FetchIssue(repo, number));
 
-string summary = BuildSummary(commits, issues);
+    string summary = BuildSummary(commits, issues);
+    string body = Run("gh", "api", $"repos/{repo}/pulls/{prNumber}", "--jq", ".body");
+    string updated = ReplaceMarkers(body, summary);
+    if (dryRun)
+    {
+        Console.WriteLine(updated);
+        return 0;
+    }
 
-string body = Run("gh", $"api repos/{repo}/pulls/{pr} --jq .body");
-string updated = ReplaceMarkers(body, summary);
+    if (string.Equals(updated, body, StringComparison.Ordinal))
+    {
+        Console.WriteLine("No auto-summary markers found (or no change); PR body left untouched.");
+        return 0;
+    }
 
-if (dryRun)
-{
-    Console.WriteLine(updated);
+    EditBody(prNumber, updated);
+    Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"Updated PR #{prNumber} auto-summary ({commits.Count} commits, {issues.Count} issue(s))."));
     return 0;
 }
-if (updated == body)
+
+// CI sets GITHUB_REPOSITORY; locally fall back to the checkout's remote. Null
+// when neither is available, so the caller fails with usage, not a stack trace.
+static string? Repository()
 {
-    Console.WriteLine("No auto-summary markers found (or no change); PR body left untouched.");
-    return 0;
+    string? repo = Environment.GetEnvironmentVariable("GITHUB_REPOSITORY");
+    if (!string.IsNullOrEmpty(repo))
+    {
+        return repo;
+    }
+
+    try
+    {
+        return Run("gh", "repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner").Trim();
+    }
+    catch (InvalidOperationException)
+    {
+        return null;
+    }
 }
 
-string tmp = Path.GetTempFileName();
-try
+static void EditBody(string prNumber, string updated)
 {
-    File.WriteAllText(tmp, updated);
-    Run("gh", $"pr edit {pr} --body-file \"{tmp}\"");
+    string bodyFile = Path.Join(Path.GetTempPath(), Path.GetRandomFileName());
+    try
+    {
+        File.WriteAllText(bodyFile, updated);
+        Run("gh", "pr", "edit", prNumber, "--body-file", bodyFile);
+    }
+    finally
+    {
+        // Best-effort cleanup: a delete failure must not mask the real exception
+        // from the gh edit above.
+        try
+        {
+            File.Delete(bodyFile);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            Console.Error.WriteLine($"could not delete {bodyFile}: {exception.Message}");
+        }
+    }
 }
-finally
-{
-    // Best-effort cleanup: a delete failure must not mask the real exception
-    // from the gh edit above.
-    try { File.Delete(tmp); }
-    catch { /* ignore */ }
-}
-Console.WriteLine($"Updated PR #{pr} auto-summary ({commits.Count} commits, {issues.Count} issue(s)).");
-return 0;
 
-static List<Commit> GetCommits(string repo, string pr)
+// --pr takes the next argument as an opaque value, and the last --pr wins.
+static (string? PrNumber, bool DryRun) ParseArguments(string[] args)
+{
+    string? prNumber = null;
+    bool dryRun = false;
+    int index = 0;
+    while (index < args.Length)
+    {
+        if (string.Equals(args[index], "--pr", StringComparison.Ordinal) && index + 1 < args.Length)
+        {
+            prNumber = args[index + 1];
+            index += 2;
+            continue;
+        }
+
+        dryRun |= string.Equals(args[index], "--dry-run", StringComparison.Ordinal);
+        index++;
+    }
+
+    return (prNumber, dryRun);
+}
+
+static List<Commit> GetCommits(string repo, string prNumber)
 {
     // The PR's own commit list, so the summary can never describe a different
     // branch than the PR it is written to. --paginate covers >30-commit PRs;
@@ -102,17 +151,19 @@ static List<Commit> GetCommits(string repo, string pr)
     // Fields split by US (\x1f), records by RS (\x1e), same framing as before.
     // The jq program is one argv element (never shell-parsed), so its inner
     // quotes need no escaping layer.
-    string jq = ".[] | select((.parents|length) < 2) | .sha[0:7] + \"\\u001f\" + .commit.message + \"\\u001e\"";
-    string raw = RunArgv("gh", "api", "--paginate", $"repos/{repo}/pulls/{pr}/commits", "--jq", jq);
-    var commits = new List<Commit>();
-    foreach (var record in raw.Split('\x1e', StringSplitOptions.RemoveEmptyEntries))
-    {
-        var parts = record.Trim('\n', '\r').Split('\x1f');
-        if (parts.Length < 2) continue;
-        var (subject, body) = SplitMessage(parts[1]);
-        commits.Add(ParseCommit(parts[0].Trim(), subject, body));
-    }
-    return commits;
+    const string program = ".[] | select((.parents|length) < 2) | .sha[0:7] + \"\\u001f\" + .commit.message + \"\\u001e\"";
+    string raw = Run("gh", "api", "--paginate", $"repos/{repo}/pulls/{prNumber}/commits", "--jq", program);
+    return raw.Split('\x1e', StringSplitOptions.RemoveEmptyEntries)
+        .Select(record => record.Trim('\n', '\r').Split('\x1f'))
+        .Where(parts => parts.Length >= 2)
+        .Select(parts => ParseRecord(parts[0], parts[1]))
+        .ToList();
+}
+
+static Commit ParseRecord(string sha, string message)
+{
+    (string subject, string body) = SplitMessage(message);
+    return ParseCommit(sha.Trim(), subject, body);
 }
 
 // A raw commit message -> (subject, body): the subject is the first line, the
@@ -120,78 +171,110 @@ static List<Commit> GetCommits(string repo, string pr)
 // blank separator is missing).
 static (string Subject, string Body) SplitMessage(string message)
 {
-    string normalized = message.Replace("\r\n", "\n").Trim('\n');
-    int nl = normalized.IndexOf('\n');
-    if (nl < 0) return (normalized.Trim(), "");
-    return (normalized[..nl].Trim(), normalized[(nl + 1)..].TrimStart('\n'));
+    string normalized = message.Replace("\r\n", "\n", StringComparison.Ordinal).Trim('\n');
+    int newline = normalized.IndexOf('\n', StringComparison.Ordinal);
+    return newline < 0
+        ? (normalized.Trim(), string.Empty)
+        : (normalized[..newline].Trim(), normalized[(newline + 1)..].TrimStart('\n'));
 }
 
 static Commit ParseCommit(string sha, string subject, string body)
 {
-    var m = Regex.Match(subject, @"^(?<type>\w+)(?:\((?<scope>[^)]+)\))?!?:\s*(?<summary>.+)$");
-    string type = m.Success ? m.Groups["type"].Value.ToLowerInvariant() : "other";
-    string? scope = m.Success && m.Groups["scope"].Success ? m.Groups["scope"].Value : null;
-    string summary = m.Success ? m.Groups["summary"].Value : subject;
-    return new Commit(sha, type, scope, summary, ExtractIssues(subject + "\n" + body));
+    Match match = Regex.Match(subject, @"^(?<type>\w+)(?:\((?<scope>[^)]+)\))?!?:\s*(?<summary>.+)$", RegexOptions.None, TimeSpan.FromSeconds(1));
+    string type = match.Success ? match.Groups["type"].Value.ToLowerInvariant() : "other";
+    string? scope = match.Success && match.Groups["scope"].Success ? match.Groups["scope"].Value : null;
+    string summary = match.Success ? match.Groups["summary"].Value : subject;
+    return (sha, type, scope, summary, ExtractIssues(subject + "\n" + body));
 }
 
-static IReadOnlyList<int> ExtractIssues(string text)
-{
-    var nums = new SortedSet<int>();
-    foreach (Match m in Regex.Matches(text, @"(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?|refs?)\s*:?\s+#(\d+)", RegexOptions.IgnoreCase))
-    {
-        nums.Add(int.Parse(m.Groups[1].Value));
-    }
-    return [.. nums];
-}
+static IReadOnlyList<int> ExtractIssues(string text) =>
+    Regex.Matches(text, @"(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?|refs?)\s*:?\s+#(?<number>\d+)", RegexOptions.IgnoreCase, TimeSpan.FromSeconds(1))
+        .Select(match => int.Parse(match.Groups["number"].Value, CultureInfo.InvariantCulture))
+        .Distinct()
+        .Order()
+        .ToList();
 
 static IssueInfo FetchIssue(string repo, int number)
 {
-    string title = Run("gh", $"api repos/{repo}/issues/{number} --jq .title").Trim();
-    string body = Run("gh", $"api repos/{repo}/issues/{number} --jq .body");
-    return new IssueInfo(number, title, Section(body, "Objective"), Section(body, "Acceptance criteria"));
+    string title = Run("gh", "api", string.Create(CultureInfo.InvariantCulture, $"repos/{repo}/issues/{number}"), "--jq", ".title").Trim();
+    string body = Run("gh", "api", string.Create(CultureInfo.InvariantCulture, $"repos/{repo}/issues/{number}"), "--jq", ".body");
+    return (number, title, Section(body, "Objective"), Section(body, "Acceptance criteria"));
 }
 
 // Pull a GitHub issue-form section: a heading (## or ###) whose text matches
 // `label`, up to the next heading. Returns "" if absent.
 static string Section(string body, string label)
 {
-    var m = Regex.Match(
+    Match match = Regex.Match(
         body,
         @"^#{2,3}\s*" + Regex.Escape(label) + @"\s*$(?<content>.*?)(?=^#{1,3}\s|\z)",
-        RegexOptions.IgnoreCase | RegexOptions.Multiline | RegexOptions.Singleline);
-    return m.Success ? m.Groups["content"].Value.Trim() : "";
+        RegexOptions.IgnoreCase | RegexOptions.Multiline | RegexOptions.Singleline,
+        TimeSpan.FromSeconds(1));
+    return match.Success ? match.Groups["content"].Value.Trim() : string.Empty;
 }
 
 static string BuildSummary(List<Commit> commits, Dictionary<int, IssueInfo> issues)
 {
-    var sb = new StringBuilder();
     if (issues.Count >= 2)
     {
-        var blocks = new List<string>();
-        foreach (var issue in issues.Values.OrderBy(i => i.Number))
-        {
-            var owned = commits.Where(c => c.Issues.Contains(issue.Number)).ToList();
-            var b = new StringBuilder();
-            b.AppendLine($"### Issue #{issue.Number} — {issue.Title}");
-            if (issue.Objective.Length > 0) b.AppendLine().AppendLine(issue.Objective);
-            string grouped = GroupCommits(owned);
-            if (grouped.Length > 0) b.AppendLine().Append(grouped);
-            if (issue.Acceptance.Length > 0) b.AppendLine().AppendLine("#### ✅ Acceptance Criteria").AppendLine().AppendLine(issue.Acceptance);
-            blocks.Add(b.ToString().TrimEnd());
-        }
-        var orphans = commits.Where(c => c.Issues.Count == 0).ToList();
-        if (orphans.Count > 0) blocks.Add("### Other changes\n\n" + GroupCommits(orphans).TrimEnd());
-        sb.Append(string.Join("\n\n---\n\n", blocks));
+        return MultiIssueSummary(commits, issues).Trim();
     }
-    else
+
+    IssueInfo? single = issues.Count == 0 ? null : issues.Values.First();
+    return SingleIssueSummary(commits, single).Trim();
+}
+
+static string MultiIssueSummary(List<Commit> commits, Dictionary<int, IssueInfo> issues)
+{
+    List<string> blocks = [.. issues.Values.OrderBy(issue => issue.Number).Select(issue => IssueBlock(commits, issue))];
+    List<Commit> orphans = [.. commits.Where(commit => commit.Issues.Count == 0)];
+    if (orphans.Count > 0)
     {
-        var single = issues.Values.FirstOrDefault();
-        if (single is { Objective.Length: > 0 }) sb.AppendLine(single.Objective).AppendLine();
-        sb.Append(GroupCommits(commits).TrimEnd());
-        if (single is { Acceptance.Length: > 0 }) sb.AppendLine().AppendLine().AppendLine("#### ✅ Acceptance Criteria").AppendLine().Append(single.Acceptance);
+        blocks.Add("### Other changes\n\n" + GroupCommits(orphans).TrimEnd());
     }
-    return sb.ToString().Trim();
+
+    return string.Join("\n\n---\n\n", blocks);
+}
+
+static string IssueBlock(List<Commit> commits, IssueInfo issue)
+{
+    List<Commit> owned = [.. commits.Where(commit => commit.Issues.Contains(issue.Number))];
+    StringBuilder block = new();
+    block.AppendLine(CultureInfo.InvariantCulture, $"### Issue #{issue.Number} — {issue.Title}");
+    if (issue.Objective.Length > 0)
+    {
+        block.AppendLine().AppendLine(issue.Objective);
+    }
+
+    string grouped = GroupCommits(owned);
+    if (grouped.Length > 0)
+    {
+        block.AppendLine().Append(grouped);
+    }
+
+    if (issue.Acceptance.Length > 0)
+    {
+        block.AppendLine().AppendLine(AcceptanceHeading).AppendLine().AppendLine(issue.Acceptance);
+    }
+
+    return block.ToString().TrimEnd();
+}
+
+static string SingleIssueSummary(List<Commit> commits, IssueInfo? single)
+{
+    StringBuilder summary = new();
+    if (single is { Objective.Length: > 0 })
+    {
+        summary.AppendLine(single.Value.Objective).AppendLine();
+    }
+
+    summary.Append(GroupCommits(commits).TrimEnd());
+    if (single is { Acceptance.Length: > 0 })
+    {
+        summary.AppendLine().AppendLine().AppendLine(AcceptanceHeading).AppendLine().Append(single.Value.Acceptance);
+    }
+
+    return summary.ToString();
 }
 
 static string GroupCommits(List<Commit> commits)
@@ -202,104 +285,101 @@ static string GroupCommits(List<Commit> commits)
         ("security", "🔐 Security"), ("refactor", "🚜 Refactor"), ("docs", "📖 Documentation"),
         ("test", "🧪 Testing"), ("ci", "🔧 CI/CD"), ("build", "📦 Build"), ("chore", "🧹 Chores"),
     ];
-    var sb = new StringBuilder();
-    foreach (var (type, heading) in order)
+    StringBuilder grouped = new();
+    foreach ((string heading, List<Commit> group) in order
+        .Select(entry => (entry.Heading, Group: commits.Where(commit => string.Equals(commit.Type, entry.Type, StringComparison.Ordinal)).ToList()))
+        .Where(entry => entry.Group.Count > 0))
     {
-        var group = commits.Where(c => c.Type == type).ToList();
-        if (group.Count == 0) continue;
-        sb.AppendLine($"#### {heading}");
-        foreach (var c in group)
+        grouped.AppendLine(CultureInfo.InvariantCulture, $"#### {heading}");
+        foreach (Commit commit in group)
         {
-            string scope = c.Scope is null ? "" : $"**{c.Scope}:** ";
-            sb.AppendLine($"- {scope}{c.Summary} ({c.Sha})");
+            string scope = commit.Scope is null ? string.Empty : $"**{commit.Scope}:** ";
+            grouped.AppendLine(CultureInfo.InvariantCulture, $"- {scope}{commit.Summary} ({commit.Sha})");
         }
-        sb.AppendLine();
+
+        grouped.AppendLine();
     }
-    return sb.ToString();
+
+    return grouped.ToString();
 }
 
 static string ReplaceMarkers(string body, string summary)
 {
-    var rx = new Regex(Regex.Escape(Start) + ".*?" + Regex.Escape(End), RegexOptions.Singleline);
+    Regex markers = new(Regex.Escape(Start) + ".*?" + Regex.Escape(End), RegexOptions.Singleline, TimeSpan.FromSeconds(1));
     string replacement = $"{Start}\n{summary}\n{End}";
-    return rx.IsMatch(body) ? rx.Replace(body, replacement) : body;
+    return markers.IsMatch(body) ? markers.Replace(body, replacement) : body;
 }
 
-static string Run(string file, string args)
+// Each argument is its own element, so content with quotes or spaces (the jq
+// program) is passed verbatim with no string-parsing layer.
+static string Run(string file, params string[] arguments)
 {
-    var psi = new ProcessStartInfo(file, args)
+    ProcessStartInfo info = new(file)
     {
         RedirectStandardOutput = true,
         RedirectStandardError = true,
         UseShellExecute = false,
     };
-    return Exec(psi);
-}
-
-// Argv variant: each argument is its own element, so content with quotes or
-// spaces (the jq program) is passed verbatim with no string-parsing layer.
-static string RunArgv(string file, params string[] argv)
-{
-    var psi = new ProcessStartInfo(file)
+    foreach (string argument in arguments)
     {
-        RedirectStandardOutput = true,
-        RedirectStandardError = true,
-        UseShellExecute = false,
-    };
-    foreach (var a in argv) psi.ArgumentList.Add(a);
-    return Exec(psi);
-}
+        info.ArgumentList.Add(argument);
+    }
 
-static string Exec(ProcessStartInfo psi)
-{
-    string file = psi.FileName, args = psi.Arguments.Length > 0 ? psi.Arguments : string.Join(' ', psi.ArgumentList);
-    using var p = Process.Start(psi) ?? throw new InvalidOperationException($"failed to start {file}");
-    string stdout = p.StandardOutput.ReadToEnd();
-    string stderr = p.StandardError.ReadToEnd();
-    p.WaitForExit();
-    if (p.ExitCode != 0) throw new InvalidOperationException($"{file} {args} exited {p.ExitCode}: {stderr}");
-    return stdout;
+    using Process process = Process.Start(info) ?? throw new InvalidOperationException($"failed to start {file}");
+    string stdout = process.StandardOutput.ReadToEnd();
+    string stderr = process.StandardError.ReadToEnd();
+    process.WaitForExit();
+    return process.ExitCode == 0
+        ? stdout
+        : throw new InvalidOperationException(string.Create(CultureInfo.InvariantCulture, $"{file} {string.Join(' ', arguments)} exited {process.ExitCode}: {stderr}"));
 }
 
 static int SelfTest()
 {
-    var commits = new List<Commit>
-    {
+    List<Commit> commits =
+    [
         ParseCommit("aaa1111", "feat(core): parse damage events", "Closes #21"),
         ParseCommit("bbb2222", "fix(cli): handle empty log", "Refs #22"),
-        ParseCommit("ccc3333", "chore: tidy", ""),
-    };
-    var issues = new Dictionary<int, IssueInfo>
+        ParseCommit("ccc3333", "chore: tidy", string.Empty),
+    ];
+    Dictionary<int, IssueInfo> issues = new()
     {
-        [21] = new(21, "Damage parsing", "Parse combat damage lines.", "- [ ] damage totals correct"),
-        [22] = new(22, "CLI robustness", "Handle malformed input.", "- [ ] empty file exits 0"),
+        [21] = (21, "Damage parsing", "Parse combat damage lines.", "- [ ] damage totals correct"),
+        [22] = (22, "CLI robustness", "Handle malformed input.", "- [ ] empty file exits 0"),
     };
-    string outp = BuildSummary(commits, issues);
+    string written = BuildSummary(commits, issues);
     string[] expected =
     [
         "### Issue #21 — Damage parsing", "Parse combat damage lines.", "🚀 Features",
         "**core:** parse damage events (aaa1111)", "✅ Acceptance Criteria", "- [ ] damage totals correct",
         "### Issue #22 — CLI robustness", "### Other changes", "🧹 Chores", "---",
     ];
-    var missing = expected.Where(e => !outp.Contains(e, StringComparison.Ordinal)).ToList();
+    List<string> missing = [.. expected.Where(line => !written.Contains(line, StringComparison.Ordinal))];
     string roundtrip = ReplaceMarkers($"x\n{Start}\nOLD\n{End}\ny", "NEW");
     if (!roundtrip.Contains("NEW", StringComparison.Ordinal) || roundtrip.Contains("OLD", StringComparison.Ordinal))
+    {
         missing.Add("marker-replacement");
-    var (s1, b1) = SplitMessage("feat(core): add parser\n\nLong body.\nCloses #5\n");
-    if (s1 != "feat(core): add parser" || !b1.Contains("Closes #5", StringComparison.Ordinal) || b1.StartsWith('\n'))
+    }
+
+    (string withBodySubject, string withBodyBody) = SplitMessage("feat(core): add parser\n\nLong body.\nCloses #5\n");
+    if (!string.Equals(withBodySubject, "feat(core): add parser", StringComparison.Ordinal) || !withBodyBody.Contains("Closes #5", StringComparison.Ordinal) || withBodyBody.StartsWith('\n'))
+    {
         missing.Add("split-with-body");
-    var (s2, b2) = SplitMessage("chore: subject only");
-    if (s2 != "chore: subject only" || b2.Length != 0)
+    }
+
+    (string onlySubject, string onlyBody) = SplitMessage("chore: subject only");
+    if (!string.Equals(onlySubject, "chore: subject only", StringComparison.Ordinal) || onlyBody.Length != 0)
+    {
         missing.Add("split-subject-only");
+    }
+
     if (missing.Count > 0)
     {
         Console.Error.WriteLine("SELFTEST FAILED, missing: " + string.Join(" | ", missing));
-        Console.Error.WriteLine("--- output ---\n" + outp);
+        Console.Error.WriteLine("--- output ---\n" + written);
         return 1;
     }
+
     Console.WriteLine("selftest ok");
     return 0;
 }
-
-internal sealed record Commit(string Sha, string Type, string? Scope, string Summary, IReadOnlyList<int> Issues);
-internal sealed record IssueInfo(int Number, string Title, string Objective, string Acceptance);

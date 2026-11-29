@@ -23,6 +23,7 @@
 #:property RunAnalyzers=false
 
 using System.Diagnostics;
+using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
@@ -35,7 +36,7 @@ if (!File.Exists(manifestPath))
     return 0;
 }
 
-using JsonDocument manifest = JsonDocument.Parse(File.ReadAllText(manifestPath));
+using JsonDocument manifest = JsonDocument.Parse(await File.ReadAllTextAsync(manifestPath).ConfigureAwait(false));
 if (!manifest.RootElement.GetProperty("tools").TryGetProperty("dotnet-coverage", out JsonElement tool))
 {
     Console.WriteLine("[OK] dotnet-coverage is not in the manifest; nothing to check.");
@@ -45,13 +46,17 @@ if (!manifest.RootElement.GetProperty("tools").TryGetProperty("dotnet-coverage",
 string toolVersion = tool.GetProperty("version").GetString()!;
 string packaged = Path.Combine(
     Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-    ".nuget", "packages", "dotnet-coverage", toolVersion, "tools");
+    ".nuget",
+    "packages",
+    "dotnet-coverage",
+    toolVersion,
+    "tools");
 int wanted = Directory.Exists(packaged)
     ? Directory.GetDirectories(packaged)
-        .Select(d => Path.GetFileName(d))
-        .Select(t => Regex.Match(t, @"^net(\d+)\.0$"))
-        .Where(m => m.Success)
-        .Select(m => int.Parse(m.Groups[1].Value))
+        .Select(folder => Path.GetFileName(folder))
+        .Select(framework => Regex.Match(framework, @"^net(?<major>\d+)\.0$", RegexOptions.None, TimeSpan.FromSeconds(1)))
+        .Where(match => match.Success)
+        .Select(match => int.Parse(match.Groups["major"].Value, CultureInfo.InvariantCulture))
         .DefaultIfEmpty(0)
         .Min()
     : 0;
@@ -63,9 +68,9 @@ if (wanted == 0)
 }
 
 // What this repository targets.
-using JsonDocument global = JsonDocument.Parse(File.ReadAllText("global.json"));
+using JsonDocument global = JsonDocument.Parse(await File.ReadAllTextAsync("global.json").ConfigureAwait(false));
 string sdk = global.RootElement.GetProperty("sdk").GetProperty("version").GetString()!;
-int targeted = int.Parse(sdk.Split('.')[0]);
+int targeted = int.Parse(sdk.Split('.')[0], CultureInfo.InvariantCulture);
 
 // What the host offers. An exact match for the tool's framework wins over any
 // roll-forward, so the presence of that major is the whole question.
@@ -76,10 +81,10 @@ if (code != 0)
     return 0;
 }
 
-int[] installed = Regex.Matches(listed, @"^Microsoft\.NETCore\.App (\d+)\.", RegexOptions.Multiline)
-    .Select(m => int.Parse(m.Groups[1].Value))
+int[] installed = Regex.Matches(listed, @"^Microsoft\.NETCore\.App (?<major>\d+)\.", RegexOptions.Multiline, TimeSpan.FromSeconds(1))
+    .Select(match => int.Parse(match.Groups["major"].Value, CultureInfo.InvariantCulture))
     .Distinct()
-    .OrderBy(v => v)
+    .OrderBy(major => major)
     .ToArray();
 
 Console.WriteLine($"collector targets net{wanted}.0, repository targets {targeted}.x, host has {string.Join(", ", installed)}");
@@ -109,6 +114,7 @@ static (int Code, string Output) Run(string file, string arguments)
     {
         RedirectStandardOutput = true,
         RedirectStandardError = true,
+        UseShellExecute = false,
     };
 
     using Process process = Process.Start(info)!;
