@@ -44,6 +44,11 @@ public sealed class CoverageGateTests : IDisposable
     [InlineData(false, null, false)] // a developer host without pwsh skips, saying why
     [InlineData(false, "true", true)] // CI runs the gate's tests, so a missing pwsh fails
     [InlineData(true, "true", true)]
+    [InlineData(false, "TRUE", true)]
+    [InlineData(false, "1", true)]
+    [InlineData(false, "false", false)] // set, but saying no
+    [InlineData(false, "0", false)]
+    [InlineData(false, "", false)]
     public void The_gate_tests_skip_only_off_ci_and_only_without_pwsh(bool powerShellFound, string? continuousIntegration, bool runs)
     {
         Assert.Equal(runs, RunsTheGate(powerShellFound, continuousIntegration));
@@ -51,7 +56,9 @@ public sealed class CoverageGateTests : IDisposable
 
     /// <summary>Security rule 5 cites these tests as the gate's proof, so CI may not skip them.</summary>
     private static bool RunsTheGate(bool powerShellFound, string? continuousIntegration) =>
-        powerShellFound || !string.IsNullOrEmpty(continuousIntegration);
+        powerShellFound
+        || string.Equals(continuousIntegration, "true", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(continuousIntegration, "1", StringComparison.Ordinal);
 
     private static bool PowerShellInstalled() =>
         (Environment.GetEnvironmentVariable("PATH") ?? string.Empty)
