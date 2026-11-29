@@ -1,6 +1,6 @@
 # Repo-specific git configuration for paragon-stats.
 #
-# Applied by scripts/dev/bootstrap.cs, which runs:
+# Applied by scripts/dev/bootstrap/Program.cs, which runs:
 #     git config --local include.path ../.gitconfig
 #
 # include.path is relative to the .git directory, hence ../.gitconfig.

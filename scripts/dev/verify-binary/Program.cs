@@ -1,7 +1,7 @@
-// verify-binary.cs - run a built paragon-stats binary and check it against golden output.
+// verify-binary - run a built paragon-stats binary and check it against golden output.
 //
-//   dotnet run scripts/dev/verify-binary.cs -- <path-to-binary>
-//   dotnet run scripts/dev/verify-binary.cs -- <path-to-binary> --update   (regenerate goldens)
+//   dotnet run scripts/dev/verify-binary/Program.cs -- <path-to-binary>
+//   dotnet run scripts/dev/verify-binary/Program.cs -- <path-to-binary> --update   (regenerate goldens)
 //
 // Why this exists (#236): every other test in this repo runs in-process against
 // CliRunner.Run. Native AOT trimming failures and CLI surface regressions only
@@ -22,12 +22,9 @@
 //
 // The version and the resolved root are machine-specific, so those two banner
 // lines are normalised before the diff.
-// CI tooling, not shipped product code: exempt from the solution-wide analyzers.
-#:property TreatWarningsAsErrors=false
-#:property EnforceCodeStyleInBuild=false
-#:property RunAnalyzers=false
 
 using System.Diagnostics;
+using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -113,7 +110,7 @@ static string Normalise(string text)
     return text;
 }
 
-static Result Run(Harness harness, params string[] arguments) => RunPiped(harness, null, null, arguments);
+static Result Run(Harness harness, params string[] arguments) => RunPiped(harness, stdin: null, environment: null, arguments);
 
 static Result RunPiped(Harness harness, string? stdin, (string Name, string Value)[]? environment, params string[] arguments)
 {
@@ -191,8 +188,8 @@ static IEnumerable<string> LineDifferences(string recorded, string actual)
         string right = i < got.Length ? got[i] : "<missing>";
         if (!string.Equals(left, right, StringComparison.Ordinal))
         {
-            yield return $"    line {i + 1}:  expected: {left}";
-            yield return $"    line {i + 1}:  actual:   {right}";
+            yield return string.Create(CultureInfo.InvariantCulture, $"    line {i + 1}:  expected: {left}");
+            yield return string.Create(CultureInfo.InvariantCulture, $"    line {i + 1}:  actual:   {right}");
         }
     }
 }
@@ -232,7 +229,7 @@ static void EndTier(Harness harness, string tier)
     {
         Console.Error.WriteLine();
         Console.Error.WriteLine("If the change is intended, regenerate with:");
-        Console.Error.WriteLine("  dotnet run scripts/dev/verify-binary.cs -- <path-to-binary> --update");
+        Console.Error.WriteLine("  dotnet run scripts/dev/verify-binary/Program.cs -- <path-to-binary> --update");
     }
 
     Environment.Exit(1);
@@ -244,23 +241,23 @@ static Smoked Smoke(Harness harness)
     Console.WriteLine("=== SMOKE ===");
 
     Result replay = Run(harness, harness.Fixtures);
-    Expect(harness, "batch replay exits 0", replay.Code == 0, $"exit {replay.Code}, stderr: {replay.Err.Trim()}");
+    Expect(harness, "batch replay exits 0", replay.Code == 0, string.Create(CultureInfo.InvariantCulture, $"exit {replay.Code}, stderr: {replay.Err.Trim()}"));
     Expect(harness, "batch replay produces output", replay.Out.Trim().Length > 0, "no stdout");
 
     Result helpFlag = Run(harness, "--help");
-    Expect(harness, "--help exits 0", helpFlag.Code == 0, $"exit {helpFlag.Code}");
+    Expect(harness, "--help exits 0", helpFlag.Code == 0, string.Create(CultureInfo.InvariantCulture, $"exit {helpFlag.Code}"));
     Expect(harness, "--help is not empty", helpFlag.Out.Trim().Length > 0, "no stdout");
 
     Result version = Run(harness, "--version");
-    Expect(harness, "--version exits 0", version.Code == 0, $"exit {version.Code}");
+    Expect(harness, "--version exits 0", version.Code == 0, string.Create(CultureInfo.InvariantCulture, $"exit {version.Code}"));
     Expect(
         harness,
         "--version prints a version",
-        Regex.IsMatch(version.Out.Trim(), @"^\d+\.\d+\.\d+", RegexOptions.None, TimeSpan.FromSeconds(1)),
+        VersionNumber.IsMatch(version.Out.Trim()),
         $"got: {version.Out.Trim()}");
 
     Result unknown = Run(harness, "--nonsense");
-    Expect(harness, "unknown option exits 2", unknown.Code == 2, $"exit {unknown.Code}");
+    Expect(harness, "unknown option exits 2", unknown.Code == 2, string.Create(CultureInfo.InvariantCulture, $"exit {unknown.Code}"));
     Expect(
         harness,
         "unknown option is named, not treated as a path",
@@ -268,10 +265,10 @@ static Smoked Smoke(Harness harness)
         $"stderr: {unknown.Err.Trim()}");
 
     Result missing = Run(harness, Path.Combine("no", "such", "directory"));
-    Expect(harness, "missing path exits 1", missing.Code == 1, $"exit {missing.Code}");
+    Expect(harness, "missing path exits 1", missing.Code == 1, string.Create(CultureInfo.InvariantCulture, $"exit {missing.Code}"));
 
     Result watchFile = Run(harness, "--watch", Directory.EnumerateFiles(harness.Fixtures, "chatlog*.txt", SearchOption.AllDirectories).First());
-    Expect(harness, "--watch with a file exits 2", watchFile.Code == 2, $"exit {watchFile.Code}, stderr: {watchFile.Err.Trim()}");
+    Expect(harness, "--watch with a file exits 2", watchFile.Code == 2, string.Create(CultureInfo.InvariantCulture, $"exit {watchFile.Code}, stderr: {watchFile.Err.Trim()}"));
 
     (Result menu, Result live, Result help) = TextUi(harness);
     return (replay, helpFlag, menu, live, help);
@@ -287,7 +284,7 @@ static (Result Menu, Result Live, Result Help) TextUi(Harness harness)
     // is one `git add -A` away from being committed.
     // Seeds the harness config the runner already points every invocation at, so
     // the no-argument launch resolves the fixtures rather than prompting.
-    File.WriteAllText(harness.Config, "{\"GameRoot\":\"" + harness.Fixtures.Replace("\\", "/", StringComparison.Ordinal) + "\"}");
+    File.WriteAllText(harness.Config, "{\"GameRoot\":\"" + harness.Fixtures.Replace('\\', '/') + "\"}");
     (string, string)[] tuiEnvironment = [("PARAGON_STATS_TUI", "1")];
 
     // The watcher is a LIVE monitor: LogWatcher.Discover only attaches to files
@@ -303,13 +300,13 @@ static (Result Menu, Result Live, Result Help) TextUi(Harness harness)
     }
 
     Result menu = RunPiped(harness, string.Empty, tuiEnvironment);
-    Expect(harness, "the text UI launches and exits", menu.Code == 0, $"exit {menu.Code}, stderr: {menu.Err.Trim()}");
+    Expect(harness, "the text UI launches and exits", menu.Code == 0, string.Create(CultureInfo.InvariantCulture, $"exit {menu.Code}, stderr: {menu.Err.Trim()}"));
     bool everyDestination = menu.Out.Contains("[1]  Live stats", StringComparison.Ordinal)
         && menu.Out.Contains("[q]  Quit", StringComparison.Ordinal);
     Expect(harness, "the menu offers every destination", everyDestination, "menu entries missing");
 
     Result live = RunPiped(harness, "1q", tuiEnvironment);
-    Expect(harness, "the live readout is reachable", live.Code == 0, $"exit {live.Code}");
+    Expect(harness, "the live readout is reachable", live.Code == 0, string.Create(CultureInfo.InvariantCulture, $"exit {live.Code}"));
     Expect(
         harness,
         "the live readout paints its columns",
@@ -458,7 +455,7 @@ static Dictionary<string, string> WriteEvents(Harness harness, string liveLog)
         harness,
         "the event generator ran",
         writing.ExitCode == 0 && expected.Count > 0,
-        $"exit {writing.ExitCode}, stderr: {wroteError.Trim()}");
+        string.Create(CultureInfo.InvariantCulture, $"exit {writing.ExitCode}, stderr: {wroteError.Trim()}"));
     return expected;
 }
 
@@ -541,4 +538,11 @@ static void LiveChecks(Harness harness, string liveRoot, string seen, Dictionary
         "communication lines are refused on the batch path",
         !replayed.Out.Contains("dropme", StringComparison.Ordinal),
         "refused content reached the batch output");
+}
+
+// The patterns, generated at build time; the top-level statements above declare the rest of Program.
+internal static partial class Program
+{
+    [GeneratedRegex(@"^\d+\.\d+\.\d+", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex VersionNumber { get; }
 }

@@ -1,7 +1,7 @@
-// check-coverage-exclusions.cs - keep the two coverage exclusion lists in step.
+// check-coverage-exclusions - keep the two coverage exclusion lists in step.
 //
-//   dotnet run scripts/dev/check-coverage-exclusions.cs               (by hand: working tree)
-//   dotnet run scripts/dev/check-coverage-exclusions.cs -- --staged   (commit hook: staged content)
+//   dotnet run scripts/dev/check-coverage-exclusions/Program.cs               (by hand: working tree)
+//   dotnet run scripts/dev/check-coverage-exclusions/Program.cs -- --staged   (commit hook: staged content)
 //
 // Why this exists: coverage is excluded in two places, in two vocabularies, and
 // nothing kept them in step.
@@ -21,12 +21,9 @@
 //
 // The mapping holds because StyleCop's SA1649 already requires a file to be
 // named after the type it declares. One type, one file, one glob.
-// CI tooling, not shipped product code: exempt from the solution-wide analyzers.
-#:property TreatWarningsAsErrors=false
-#:property EnforceCodeStyleInBuild=false
-#:property RunAnalyzers=false
 
 using System.ComponentModel;
+using System.Globalization;
 using System.Text.RegularExpressions;
 
 return Check(args.Contains("--staged", StringComparer.Ordinal));
@@ -49,8 +46,8 @@ static int Check(bool staged)
         return 2;
     }
 
-    Match classFilters = Regex.Match(build, @"-classfilters:""(?<list>[^""]*)""", RegexOptions.None, TimeSpan.FromSeconds(1));
-    Match coverageExclusions = Regex.Match(sonar, @"sonar\.coverage\.exclusions=""(?<list>[^""]*)""", RegexOptions.None, TimeSpan.FromSeconds(1));
+    Match classFilters = ClassFilters.Match(build);
+    Match coverageExclusions = CoverageExclusions.Match(sonar);
 
     if (!classFilters.Success)
     {
@@ -65,15 +62,16 @@ static int Check(bool staged)
     }
 
     // A class filter is "-Some.Namespace.Type"; the leading '-' means exclude.
-    string[] filtered = classFilters.Groups["list"].Value
-        .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-        .Where(entry => entry.StartsWith('-'))
-        .Select(entry => entry[1..])
-        .ToArray();
+    string[] filtered =
+    [
+        .. classFilters.Groups["list"].Value
+            .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(entry => entry.StartsWith('-'))
+            .Select(entry => entry[1..]),
+    ];
 
     string[] excluded = coverageExclusions.Groups["list"].Value
-        .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-        .ToArray();
+        .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
     problems.AddRange(UnmatchedFilters(filtered, excluded, buildWorkflow, sonarWorkflow));
     problems.AddRange(UnmatchedGlobs(filtered, excluded, buildWorkflow));
@@ -111,7 +109,7 @@ static IEnumerable<string> UnmatchedGlobs(string[] filtered, string[] excluded, 
 
     foreach (string glob in excluded.Where(glob => !sonarOnly.ContainsKey(glob)))
     {
-        Match file = Regex.Match(glob, @"^\*\*/(?<type>[A-Za-z0-9_]+)\.cs$", RegexOptions.None, TimeSpan.FromSeconds(1));
+        Match file = TypeGlob.Match(glob);
         if (!file.Success)
         {
             yield return $"{glob}: not a **/Type.cs glob and not in the sonar-only list. Add a reason there if it belongs.";
@@ -142,7 +140,7 @@ static int Report(List<string> problems, int filterCount, int globCount)
         return 1;
     }
 
-    Console.WriteLine($"[OK] coverage exclusions agree ({filterCount} class filter(s), {globCount} Sonar glob(s)).");
+    Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"[OK] coverage exclusions agree ({filterCount} class filter(s), {globCount} Sonar glob(s))."));
     return 0;
 }
 
@@ -171,7 +169,7 @@ static string ReadStaged(string path, List<string> problems)
         RedirectStandardOutput = true,
         RedirectStandardError = true,
         UseShellExecute = false,
-        StandardOutputEncoding = new System.Text.UTF8Encoding(false),
+        StandardOutputEncoding = new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
     };
     info.ArgumentList.Add("show");
     info.ArgumentList.Add($":{path.Replace('\\', '/')}");
@@ -194,4 +192,17 @@ static string ReadStaged(string path, List<string> problems)
     }
 
     return string.Empty;
+}
+
+// The patterns, generated at build time; the top-level statements above declare the rest of Program.
+internal static partial class Program
+{
+    [GeneratedRegex(@"-classfilters:""(?<list>[^""]*)""", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex ClassFilters { get; }
+
+    [GeneratedRegex(@"sonar\.coverage\.exclusions=""(?<list>[^""]*)""", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex CoverageExclusions { get; }
+
+    [GeneratedRegex(@"^\*\*/(?<type>[A-Za-z0-9_]+)\.cs$", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex TypeGlob { get; }
 }

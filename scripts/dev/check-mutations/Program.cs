@@ -1,6 +1,6 @@
-// check-mutations.cs - prove the tests can actually fail.
+// check-mutations - prove the tests can actually fail.
 //
-//   dotnet run scripts/dev/check-mutations.cs
+//   dotnet run scripts/dev/check-mutations/Program.cs
 //
 // Why this exists: a passing test proves nothing on its own. Break the code it
 // covers; if the test still passes, it was never testing anything. This project
@@ -30,12 +30,9 @@
 // from "the code no longer compiles", and that trap has already been hit here:
 // a mutation was recorded as caught when it had merely broken the build. The
 // two are reported separately below, deliberately.
-// CI tooling, not shipped product code: exempt from the solution-wide analyzers.
-#:property TreatWarningsAsErrors=false
-#:property EnforceCodeStyleInBuild=false
-#:property RunAnalyzers=false
 
 using System.Diagnostics;
+using System.Globalization;
 
 const string Survived = "survived";
 const string Unusable = "unusable";
@@ -97,7 +94,7 @@ if (survived == 0 && unusable == 0)
     return 0;
 }
 
-Console.WriteLine($"{survived} survived, {unusable} unusable, of {mutations.Length}.");
+Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"{survived} survived, {unusable} unusable, of {mutations.Length}."));
 return 1;
 
 // Applies one mutation, runs its test, restores the file, and prints the line for it.

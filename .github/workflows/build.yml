@@ -43,15 +43,28 @@ jobs:
       # Was gated to the Linux leg to run once; that leg is gone, so the gate
       # would have silently disabled the check entirely.
       - name: Check console output encoding
-        run: dotnet run scripts/dev/check-encoding.cs
+        run: dotnet run scripts/dev/check-encoding/Program.cs
       # The commit hook runs it on staged content, which a commit made without
       # the hooks never passed through.
       - name: Check the coverage exclusion lists agree
-        run: dotnet run scripts/dev/check-coverage-exclusions.cs
+        run: dotnet run scripts/dev/check-coverage-exclusions/Program.cs
       # The codeql workflow's SARIF filter runs outside the solution, so its tests are
       # built in; the run also builds it with the analyzers on and warnings as errors.
       - name: Self-test the SARIF filter
         run: dotnet run scripts/ci/filter-sarif/Program.cs -- --selftest
+      # The file-based scripts are outside the solution, so `dotnet build` below never
+      # sees them. Each builds with the repository's analyzers on and warnings as errors.
+      - name: Build the file-based scripts
+        run: |
+          $scripts = @(Get-ChildItem -Path scripts, tools -Recurse -Filter Program.cs)
+          if ($scripts.Count -eq 0) {
+            Write-Error 'No file-based script found under scripts/ or tools/.'
+            exit 1
+          }
+          foreach ($script in $scripts) {
+            dotnet build $script.FullName
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
       - run: dotnet format --verify-no-changes --severity error --no-restore
       - run: dotnet build --no-restore
       # A notice, not a gate: the collector prefers an older runtime where the
@@ -60,7 +73,7 @@ jobs:
       # clear. Runs once per workflow because it reports on the host, not the
       # job. CONTRIBUTING.md records the acceptance.
       - name: Check the runtime the collector will resolve
-        run: dotnet run scripts/dev/check-coverage-runtime.cs
+        run: dotnet run scripts/dev/check-coverage-runtime/Program.cs
       # Collect coverage as Visual Studio XML — the format SonarQube Cloud consumes
       # via sonar.cs.vscoveragexml.reportsPaths (#23). dotnet-coverage supports the
       # Microsoft.Testing.Platform runner; coverlet.collector / OpenCover do not.
@@ -131,5 +144,5 @@ jobs:
       - run: dotnet publish src/ParagonStats.Cli -c Release -r win-x64
       - name: Verify the published binary (smoke, goldens, live)
         run: >
-          dotnet run scripts/dev/verify-binary.cs --
+          dotnet run scripts/dev/verify-binary/Program.cs --
           src/ParagonStats.Cli/bin/Release/net10.0/win-x64/publish/ParagonStats.Cli.exe

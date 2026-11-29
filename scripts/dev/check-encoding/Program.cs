@@ -1,20 +1,17 @@
-// check-encoding.cs - fail on non-ASCII characters in script/CLI output source.
+// check-encoding - fail on non-ASCII characters in script/CLI output source.
 //
-// Run by CI:               dotnet run scripts/dev/check-encoding.cs              (working tree)
-// Run by the commit hook:  dotnet run scripts/dev/check-encoding.cs -- --staged  (staged content)
+// Run by CI:               dotnet run scripts/dev/check-encoding/Program.cs              (working tree)
+// Run by the commit hook:  dotnet run scripts/dev/check-encoding/Program.cs -- --staged  (staged content)
 //
 // Console/CLI output must be ASCII so it does not mojibake on a legacy-codepage
 // Windows console - see docs/style-guides/encoding.md. Scans the tooling scripts and
 // the CLI for non-ASCII characters (codepoint > U+007E, or a control char other than
 // tab) and reports file:line:column - one offence per visible character. A leading
 // UTF-8 BOM is ignored (a file marker, not output). Prose (docs) is NOT scanned.
-// CI tooling, not shipped product code: exempt from the solution-wide analyzers.
-#:property TreatWarningsAsErrors=false
-#:property EnforceCodeStyleInBuild=false
-#:property RunAnalyzers=false
 
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.Text;
 
 string[] roots = ["scripts", Path.Combine("src", "ParagonStats.Cli")];
@@ -56,7 +53,7 @@ static int? ReadStaged(string[] extensions, List<(string Path, string Text)> fil
         ":/src/ParagonStats.Cli");
     if (code != 0)
     {
-        Console.Error.WriteLine($"[FAIL] git diff --cached exited {code}; the staged file list is unknown. {error.Trim()}");
+        Console.Error.WriteLine(string.Create(CultureInfo.InvariantCulture, $"[FAIL] git diff --cached exited {code}; the staged file list is unknown. {error.Trim()}"));
         return 2;
     }
 
@@ -109,7 +106,7 @@ static List<string> Offences(List<(string Path, string Text)> files)
             offences.AddRange(line
                 .Select((symbol, column) => (Symbol: symbol, Column: column))
                 .Where(entry => entry.Symbol != '\t' && (entry.Symbol < ' ' || entry.Symbol > '~'))
-                .Select(entry => $"{path}:{number}:{entry.Column + 1}: non-ASCII U+{(int)entry.Symbol:X4}"));
+                .Select(entry => string.Create(CultureInfo.InvariantCulture, $"{path}:{number}:{entry.Column + 1}: non-ASCII U+{(int)entry.Symbol:X4}")));
         }
     }
 

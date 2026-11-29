@@ -33,7 +33,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0  # Super-Linter diffs changed files against the default branch
       # Load the shared VALIDATE_*/config from .github/super-linter.env so CI and the
-      # local runner (scripts/dev/run-super-linter.cs) stay in lockstep. Strip comments
+      # local runner (scripts/dev/run-super-linter/Program.cs) stay in lockstep. Strip comments
       # and blank lines; the rest is NAME=value, the format $GITHUB_ENV expects.
       - name: Load shared Super-Linter config
         shell: bash

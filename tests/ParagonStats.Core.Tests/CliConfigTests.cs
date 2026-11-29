@@ -493,7 +493,7 @@ public sealed class CliConfigTests : IDisposable
         //
         // Related to, but NOT the same as, the --help that shipped missing for
         // four releases: that one was invisible because no test ran the
-        // published artifact at all, which is what verify-binary.cs now covers.
+        // published artifact at all, which is what verify-binary now covers.
         // Same family - production paths nothing executes - different
         // mechanism, and worth keeping straight so nobody expects the coverage
         // gate to catch the artifact-level case.

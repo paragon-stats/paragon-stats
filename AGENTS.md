@@ -7,8 +7,8 @@ Run every command from the repository root.
 ## Once per clone or worktree
 
 ```text
-dotnet run scripts/dev/bootstrap.cs
-dotnet run scripts/dev/bootstrap.cs -- --verify
+dotnet run scripts/dev/bootstrap/Program.cs
+dotnet run scripts/dev/bootstrap/Program.cs -- --verify
 ```
 
 ## Build and test
@@ -24,8 +24,8 @@ The build treats every warning as an error.
 ## Checks the hooks run
 
 ```text
-dotnet run scripts/dev/check-encoding.cs -- --staged
-dotnet run scripts/dev/check-coverage-exclusions.cs -- --staged
+dotnet run scripts/dev/check-encoding/Program.cs -- --staged
+dotnet run scripts/dev/check-coverage-exclusions/Program.cs -- --staged
 ```
 
 Run a whole hook group by hand:
@@ -38,7 +38,7 @@ dotnet husky run --group pre-push
 The `pre-push` group runs Super-Linter, which needs Docker:
 
 ```text
-dotnet run scripts/dev/run-super-linter.cs
+dotnet run scripts/dev/run-super-linter/Program.cs
 ```
 
 ## Mutation check
@@ -46,14 +46,14 @@ dotnet run scripts/dev/run-super-linter.cs
 Run it when a change touches `CliEnvironment`, `TuiHost`, or a test that asserts on them:
 
 ```text
-dotnet run scripts/dev/check-mutations.cs
+dotnet run scripts/dev/check-mutations/Program.cs
 ```
 
 ## The published binary
 
 ```text
 dotnet publish src/ParagonStats.Cli -c Release -r win-x64
-dotnet run scripts/dev/verify-binary.cs -- src/ParagonStats.Cli/bin/Release/net10.0/win-x64/publish/ParagonStats.Cli.exe
+dotnet run scripts/dev/verify-binary/Program.cs -- src/ParagonStats.Cli/bin/Release/net10.0/win-x64/publish/ParagonStats.Cli.exe
 ```
 
-`verify-binary.cs` needs PowerShell 7 (`pwsh`) for its live-log step.
+`verify-binary` needs PowerShell 7 (`pwsh`) for its live-log step.

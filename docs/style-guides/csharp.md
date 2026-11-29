@@ -12,6 +12,10 @@ the config.
   [Suppressions](#suppressions).
 - File-scoped namespaces; `using` directives outside the namespace.
 - Private fields `_camelCase`; everything public PascalCase (see `.editorconfig`).
+- A file-based script is `Program.cs` in a folder named for the tool, such as
+  `scripts/dev/check-encoding/Program.cs`: `MA0048` needs a file named after its type,
+  and top-level statements declare `Program`. The `build` workflow builds each script
+  with the analyzers on and warnings as errors.
 
 ## Naming: identifiers are at least three characters
 
@@ -108,8 +112,10 @@ Nothing is suppressed. A finding is fixed in code. Every way of hiding a finding
 counts as a suppression:
 
 - `#pragma warning disable`, `[SuppressMessage]` or `[UnconditionalSuppressMessage]`
-  in `src/` or `tests/`, and `<NoWarn>` in a project file: `SuppressionTests` fails
-  on each.
+  in `src/`, `tests/`, `scripts/` or `tools/`, `<NoWarn>` in a project file, and
+  `#:property RunAnalyzers=false`, `TreatWarningsAsErrors=false` or
+  `EnforceCodeStyleInBuild=false` in a file-based script: `SuppressionTests` fails on
+  each.
 - A rule switched off for a folder or a file in an `.editorconfig`, or its severity
   lowered there.
 - A coverage exclusion, a Sonar exclusion or ignore, or a filter on analysis
@@ -180,4 +186,3 @@ yet removed; each row is later work, and no entry is added to them.
 | `-classfilters` `System.Text.RegularExpressions.Generated.*` and `ParagonStats.Core.Config.AppConfigContext`; `sonar.coverage.exclusions` `**/AppConfigContext.cs` | `build.yml`, `sonar.yml` | Generated code | A file filter on generated `*.g.cs` files in place of the class filters |
 | `sonar.coverage.exclusions` `**/Program.cs` | `sonar.yml` | The CLI entry point is outside the coverage report | A test that runs the entry point under coverage |
 | `sonar.coverage.exclusions` `scripts/**` | `sonar.yml` | The scripts run outside the solution and have no coverage report | Coverage for the scripts, or moving their logic into tested code |
-| `#:property RunAnalyzers=false`, `TreatWarningsAsErrors=false`, `EnforceCodeStyleInBuild=false` | the seven scripts in `scripts/dev/` and `tools/pr-summary.cs` | With the analyzers on, `MA0048` remains in all eight: their hyphenated file names cannot match the `Program` type top-level statements declare | Renaming each script to `<name>/Program.cs`, the shape `scripts/ci/filter-sarif` uses |

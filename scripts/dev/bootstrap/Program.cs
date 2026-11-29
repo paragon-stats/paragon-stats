@@ -1,16 +1,12 @@
-// bootstrap.cs - set up and verify the local dev environment (cross-platform).
+// bootstrap - set up and verify the local dev environment (cross-platform).
 //
-// Run:  dotnet run scripts/dev/bootstrap.cs              (set up)
-//       dotnet run scripts/dev/bootstrap.cs -- --verify  (check only, no changes)
+// Run:  dotnet run scripts/dev/bootstrap/Program.cs              (set up)
+//       dotnet run scripts/dev/bootstrap/Program.cs -- --verify  (check only, no changes)
 //
 // Restores the .NET local tools, installs the Husky.Net git hooks and includes the
 // repo's tracked .gitconfig, then verifies the toolchain (git + signed-commit config;
 // signing is REQUIRED and blocks).
 // Idempotent - `dotnet tool restore` and `dotnet husky install` are safe to re-run.
-// CI tooling, not shipped product code: exempt from the solution-wide analyzers.
-#:property TreatWarningsAsErrors=false
-#:property EnforceCodeStyleInBuild=false
-#:property RunAnalyzers=false
 
 using System.ComponentModel;
 using System.Diagnostics;
@@ -82,7 +78,7 @@ static int Verify()
     List<string> problems = [];
     if (!HooksInstalled())
     {
-        problems.Add("Husky.Net hooks not installed - run: dotnet run scripts/dev/bootstrap.cs");
+        problems.Add("Husky.Net hooks not installed - run: dotnet run scripts/dev/bootstrap/Program.cs");
     }
 
     if (!SigningConfigured())

@@ -1,7 +1,7 @@
-// pr-summary.cs — regenerate a PR body's auto-summary block from the PR's commits.
+// pr-summary — regenerate a PR body's auto-summary block from the PR's commits.
 //
-// Run:  dotnet run tools/pr-summary.cs -- --pr <N> [--dry-run]
-//       dotnet run tools/pr-summary.cs -- --selftest
+// Run:  dotnet run tools/pr-summary/Program.cs -- --pr <N> [--dry-run]
+//       dotnet run tools/pr-summary/Program.cs -- --selftest
 //
 // Reads the PR's own commit list from the GitHub API — never the local checkout,
 // which may be on a different branch than the PR being summarized. Parses the
@@ -9,12 +9,7 @@
 // (Closes/Refs #N) pulls the issue's Objective and Acceptance Criteria.
 // Multi-issue PRs get per-issue blocks; the result is written between the
 // <!-- auto-summary:start/end --> markers in the PR body via `gh`.
-// CI tooling, not shipped product code: exempt this one helper from the
-// solution-wide StyleCop/Meziantou analyzers + warnings-as-errors (which target
-// product code). It is not part of ParagonStats.slnx, so build/format never see it.
-#:property TreatWarningsAsErrors=false
-#:property EnforceCodeStyleInBuild=false
-#:property RunAnalyzers=false
+// It is not part of ParagonStats.slnx, so the solution's build and format never see it.
 
 using System.Diagnostics;
 using System.Globalization;
@@ -153,11 +148,13 @@ static List<Commit> GetCommits(string repo, string prNumber)
     // quotes need no escaping layer.
     const string program = ".[] | select((.parents|length) < 2) | .sha[0:7] + \"\\u001f\" + .commit.message + \"\\u001e\"";
     string raw = Run("gh", "api", "--paginate", $"repos/{repo}/pulls/{prNumber}/commits", "--jq", program);
-    return raw.Split('\x1e', StringSplitOptions.RemoveEmptyEntries)
-        .Select(record => record.Trim('\n', '\r').Split('\x1f'))
-        .Where(parts => parts.Length >= 2)
-        .Select(parts => ParseRecord(parts[0], parts[1]))
-        .ToList();
+    return
+    [
+        .. raw.Split('\x1e', StringSplitOptions.RemoveEmptyEntries)
+            .Select(record => record.Trim('\n', '\r').Split('\x1f'))
+            .Where(parts => parts.Length >= 2)
+            .Select(parts => ParseRecord(parts[0], parts[1])),
+    ];
 }
 
 static Commit ParseRecord(string sha, string message)
@@ -180,7 +177,7 @@ static (string Subject, string Body) SplitMessage(string message)
 
 static Commit ParseCommit(string sha, string subject, string body)
 {
-    Match match = Regex.Match(subject, @"^(?<type>\w+)(?:\((?<scope>[^)]+)\))?!?:\s*(?<summary>.+)$", RegexOptions.None, TimeSpan.FromSeconds(1));
+    Match match = CommitSubject.Match(subject);
     string type = match.Success ? match.Groups["type"].Value.ToLowerInvariant() : "other";
     string? scope = match.Success && match.Groups["scope"].Success ? match.Groups["scope"].Value : null;
     string summary = match.Success ? match.Groups["summary"].Value : subject;
@@ -188,11 +185,12 @@ static Commit ParseCommit(string sha, string subject, string body)
 }
 
 static IReadOnlyList<int> ExtractIssues(string text) =>
-    Regex.Matches(text, @"(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?|refs?)\s*:?\s+#(?<number>\d+)", RegexOptions.IgnoreCase, TimeSpan.FromSeconds(1))
-        .Select(match => int.Parse(match.Groups["number"].Value, CultureInfo.InvariantCulture))
-        .Distinct()
-        .Order()
-        .ToList();
+    [
+        .. IssueReference.Matches(text)
+            .Select(match => int.Parse(match.Groups["number"].Value, CultureInfo.InvariantCulture))
+            .Distinct()
+            .Order(),
+    ];
 
 static IssueInfo FetchIssue(string repo, int number)
 {
@@ -382,4 +380,14 @@ static int SelfTest()
 
     Console.WriteLine("selftest ok");
     return 0;
+}
+
+// The patterns, generated at build time; the top-level statements above declare the rest of Program.
+internal static partial class Program
+{
+    [GeneratedRegex(@"^(?<type>\w+)(?:\((?<scope>[^)]+)\))?!?:\s*(?<summary>.+)$", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex CommitSubject { get; }
+
+    [GeneratedRegex(@"(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?|refs?)\s*:?\s+#(?<number>\d+)", RegexOptions.IgnoreCase, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex IssueReference { get; }
 }

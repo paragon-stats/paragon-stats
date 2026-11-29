@@ -1,7 +1,7 @@
-// run-super-linter.cs - run the CI Super-Linter image locally for lint parity.
+// run-super-linter - run the CI Super-Linter image locally for lint parity.
 //
-// Run:  dotnet run scripts/dev/run-super-linter.cs   (wired to the Husky pre-push hook)
-//       dotnet run scripts/dev/run-super-linter.cs -- --print-plan   (print the docker arguments only)
+// Run:  dotnet run scripts/dev/run-super-linter/Program.cs   (wired to the Husky pre-push hook)
+//       dotnet run scripts/dev/run-super-linter/Program.cs -- --print-plan   (print the docker arguments only)
 //
 // Lints the working tree with the SAME super-linter image + config CI uses
 // (.github/super-linter.env), so polyglot/hygiene/secret findings surface locally
@@ -10,10 +10,6 @@
 // per-commit registry round-trip. Docker is required; when unavailable the run is
 // skipped, not failed - CI still lints. SUPER_LINTER_LOG_LEVEL (for example INFO) is
 // passed as LOG_LEVEL over the shared file's NOTICE, for a full log without editing it.
-// CI tooling, not shipped product code: exempt from the solution-wide analyzers.
-#:property TreatWarningsAsErrors=false
-#:property EnforceCodeStyleInBuild=false
-#:property RunAnalyzers=false
 
 using System.ComponentModel;
 using System.Diagnostics;

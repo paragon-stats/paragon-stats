@@ -76,7 +76,7 @@ internal static class DevScripts
         return (process.ExitCode, output.GetAwaiter().GetResult(), error.GetAwaiter().GetResult());
     }
 
-    /// <summary>Runs <c>dotnet run scripts/dev/&lt;script&gt; -- args</c> from a directory, under the repository's pinned SDK.</summary>
+    /// <summary>Runs <c>dotnet run scripts/dev/&lt;script&gt;/Program.cs -- args</c> from a directory, under the repository's pinned SDK.</summary>
     internal static (int Exit, string Output, string Error) RunScript(string script, string directory, IReadOnlyDictionary<string, string>? environment, params string[] arguments)
     {
         string pin = Path.Join(directory, "global.json");
@@ -85,7 +85,7 @@ internal static class DevScripts
             File.Copy(Path.Join(RepositoryRoot, "global.json"), pin);
         }
 
-        (int exit, string output, string error) = Run(directory, "dotnet", input: null, environment, ["run", Path.Join(RepositoryRoot, "scripts", "dev", script), "--", .. arguments]);
+        (int exit, string output, string error) = Run(directory, "dotnet", input: null, environment, ["run", Path.Join(RepositoryRoot, "scripts", "dev", script, "Program.cs"), "--", .. arguments]);
 
         // A script that does not compile exits 1 too, which must not read as the check's verdict.
         Assert.DoesNotContain("The build failed", output + error, StringComparison.Ordinal);
