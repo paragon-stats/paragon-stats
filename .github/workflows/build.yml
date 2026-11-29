@@ -54,9 +54,15 @@ jobs:
         run: dotnet run scripts/ci/filter-sarif/Program.cs -- --selftest
       # The file-based scripts are outside the solution, so `dotnet build` below never
       # sees them. Each builds with the repository's analyzers on and warnings as errors.
+      # A C# file named anything but Program.cs would be skipped, so it fails the step.
       - name: Build the file-based scripts
         run: |
-          $scripts = @(Get-ChildItem -Path scripts, tools -Recurse -Filter Program.cs)
+          $scripts = @(Get-ChildItem -Path scripts, tools -Recurse -Filter *.cs)
+          $misnamed = @($scripts | Where-Object { $_.Name -cne 'Program.cs' })
+          if ($misnamed.Count -gt 0) {
+            Write-Error "Not named Program.cs, so never built: $($misnamed.FullName -join ', ')"
+            exit 1
+          }
           if ($scripts.Count -eq 0) {
             Write-Error 'No file-based script found under scripts/ or tools/.'
             exit 1
