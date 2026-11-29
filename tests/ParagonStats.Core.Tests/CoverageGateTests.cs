@@ -22,7 +22,9 @@ public sealed class CoverageGateTests : IDisposable
     [InlineData("""{"summary":{"linecoverage":100,"coverablelines":1000}}""", true)]
     public void The_gate_passes_only_a_report_that_measured_full_line_coverage(string summary, bool passes)
     {
-        Assert.SkipUnless(PowerShellInstalled(), "pwsh (PowerShell 7) is not on the PATH, and the gate's script needs it");
+        bool found = PowerShellInstalled();
+        Assert.SkipUnless(RunsTheGate(found, Environment.GetEnvironmentVariable("CI")), "pwsh (PowerShell 7) is not on the PATH, and the gate's script needs it");
+        Assert.True(found, "pwsh (PowerShell 7) is not on the PATH; in CI the gate's tests must run, not skip");
         string[] workflow = File.ReadAllLines(Path.Join(DevScripts.RepositoryRoot, ".github", "workflows", "build.yml"));
         int step = Array.FindIndex(workflow, static line => string.Equals(line.Trim(), "- name: Coverage gate", StringComparison.Ordinal));
         string minimum = workflow.Skip(step).First(static line => line.TrimStart().StartsWith("MIN_COVERAGE:", StringComparison.Ordinal)).Split('\'')[1];
@@ -36,6 +38,20 @@ public sealed class CoverageGateTests : IDisposable
 
         Assert.True(passes == (exit == 0), string.Create(CultureInfo.InvariantCulture, $"exit {exit}: {output}{error}"));
     }
+
+    [Theory]
+    [InlineData(true, null, true)]
+    [InlineData(false, null, false)] // a developer host without pwsh skips, saying why
+    [InlineData(false, "true", true)] // CI runs the gate's tests, so a missing pwsh fails
+    [InlineData(true, "true", true)]
+    public void The_gate_tests_skip_only_off_ci_and_only_without_pwsh(bool powerShellFound, string? continuousIntegration, bool runs)
+    {
+        Assert.Equal(runs, RunsTheGate(powerShellFound, continuousIntegration));
+    }
+
+    /// <summary>Security rule 5 cites these tests as the gate's proof, so CI may not skip them.</summary>
+    private static bool RunsTheGate(bool powerShellFound, string? continuousIntegration) =>
+        powerShellFound || !string.IsNullOrEmpty(continuousIntegration);
 
     private static bool PowerShellInstalled() =>
         (Environment.GetEnvironmentVariable("PATH") ?? string.Empty)
