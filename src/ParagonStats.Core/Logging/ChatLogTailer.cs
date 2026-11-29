@@ -143,11 +143,12 @@ public sealed class ChatLogTailer : IDisposable
 
     public void Dispose()
     {
-        _stream.Dispose();
+        // Scrubbed first, so a stream that throws on close cannot skip it.
         Erase();
         Array.Clear(_bytes);
         Array.Clear(_chars);
         Array.Clear(_window);
+        _stream.Dispose();
     }
 
     private static FileStream Open(string path) =>
