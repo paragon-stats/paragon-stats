@@ -130,10 +130,11 @@ public sealed class CliConfigTests : IDisposable
     public void A_successful_save_sweeps_old_leftovers_and_leaves_fresh_ones_and_its_result_never_depends_on_the_sweep()
     {
         Directory.CreateDirectory(Path.GetDirectoryName(ConfigPath)!);
-        string old = ConfigPath + ".1-old.tmp";
-        string held = ConfigPath + ".2-held.tmp";
-        string fresh = ConfigPath + ".3-fresh.tmp";
-        foreach (string leftover in new[] { old, held, fresh })
+        string old = ConfigPath + ".1-" + Guid.NewGuid().ToString("N") + ".tmp";
+        string held = ConfigPath + ".2-" + Guid.NewGuid().ToString("N") + ".tmp";
+        string fresh = ConfigPath + ".3-" + Guid.NewGuid().ToString("N") + ".tmp";
+        string foreign = ConfigPath + ".backup.tmp"; // matches the folder pattern, but not a name this store writes
+        foreach (string leftover in new[] { old, held, fresh, foreign })
         {
             File.WriteAllText(leftover, "{}");
         }
@@ -141,6 +142,7 @@ public sealed class CliConfigTests : IDisposable
         File.SetAttributes(old, FileAttributes.ReadOnly);
         File.SetLastWriteTimeUtc(old, DateTime.UtcNow.AddHours(-2));
         File.SetLastWriteTimeUtc(held, DateTime.UtcNow.AddHours(-2));
+        File.SetLastWriteTimeUtc(foreign, DateTime.UtcNow.AddHours(-2));
 
         // One old leftover cannot be deleted: the save still succeeds.
         using (new FileStream(held, FileMode.Open, FileAccess.Read, FileShare.None))
@@ -151,10 +153,28 @@ public sealed class CliConfigTests : IDisposable
         Assert.False(File.Exists(old)); // old, read-only: swept
         Assert.True(File.Exists(held)); // old but held: left, the save unaffected
         Assert.True(File.Exists(fresh)); // possibly a rival run's live file: never touched
+        Assert.True(File.Exists(foreign)); // old, but not the store's own: never touched
         Assert.Equal(@"C:\Games\Swept", new AppConfigStore(ConfigPath).LoadGameRoot());
 
         // A sweep that cannot even list the folder is ignored too.
         AppConfigStore.SweepStaleTemporaries(Path.Join(_root, "gone", "config.json"));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("C:\\Games\0Homecoming")]
+    public void A_location_the_path_apis_reject_fails_the_save_and_leaves_no_file(string gameRoot)
+    {
+        Assert.False(new AppConfigStore(ConfigPath).TrySaveGameRoot(gameRoot));
+        Assert.False(Directory.Exists(Path.GetDirectoryName(ConfigPath)!)); // not even the folder
+    }
+
+    [Fact]
+    public void A_configuration_path_without_a_folder_fails_the_save_rather_than_throwing()
+    {
+        // PARAGON_STATS_CONFIG=config.json reaches the store as given.
+        Assert.False(new AppConfigStore("config.json").TrySaveGameRoot(@"C:\Games\Homecoming"));
+        Assert.False(File.Exists("config.json"));
     }
 
     [Fact]

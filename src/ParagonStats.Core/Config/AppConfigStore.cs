@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 using ParagonStats.Core.Logging;
 
@@ -10,7 +11,7 @@ namespace ParagonStats.Core.Config;
 /// launch, re-validated every launch, re-prompted when the directory check
 /// fails). A missing or malformed file reads as first launch, never throws.
 /// </summary>
-public sealed class AppConfigStore
+public sealed partial class AppConfigStore
 {
     private const string TemporarySuffix = ".tmp";
 
@@ -32,6 +33,10 @@ public sealed class AppConfigStore
         _path = path;
         _temporaryName = temporaryName;
     }
+
+    /// <summary>The middle of a temporary name this store writes: the process id, a dash, 32 hex digits.</summary>
+    [GeneratedRegex(@"^[0-9]+-[0-9a-f]{32}$", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex OwnTemporaryMiddle { get; }
 
     /// <summary>
     /// The directory check: a root is valid when it (or its accounts child)
@@ -79,20 +84,24 @@ public sealed class AppConfigStore
     {
         // Each save writes a file of its own beside the target - the process id
         // and a random part, ending in the one suffix the sweep recognises - so
-        // no leftover and no other run's save can stand in its way, and a save
-        // only ever deletes the file it created. The file is created new and held
-        // without sharing until it is complete; Windows, the only platform the
-        // tool ships for, enforces that, so no other process can open, move or
-        // delete it half-written, and only a whole file is moved into place.
+        // no leftover and no other run's save can stand in its way. A failed
+        // save deletes only the file it created; the sweep after a successful
+        // one deletes only old files in exactly the shape this store writes.
+        // The file is created new and held without sharing until it is
+        // complete; Windows, the only platform the tool ships for, enforces
+        // that, so no other process can open, move or delete it half-written,
+        // and only a whole file is moved into place. Paths the path APIs reject
+        // fail the save before any file or folder is created.
         string temporary = _temporaryName();
         bool created = false;
         try
         {
+            string absolute = Path.GetFullPath(gameRoot);
             Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
             using (FileStream stream = new(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
                 created = true;
-                JsonSerializer.Serialize(stream, new AppConfig { GameRoot = Path.GetFullPath(gameRoot) }, AppConfigContext.Default.AppConfig);
+                JsonSerializer.Serialize(stream, new AppConfig { GameRoot = absolute }, AppConfigContext.Default.AppConfig);
 
                 // On disk before the move, so a power loss cannot leave a renamed but empty file.
                 stream.Flush(flushToDisk: true);
@@ -100,7 +109,7 @@ public sealed class AppConfigStore
 
             File.Move(temporary, _path, overwrite: true);
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
             if (created)
             {
@@ -128,7 +137,7 @@ public sealed class AppConfigStore
             DateTime cutoff = DateTime.UtcNow - StaleAfter;
             foreach (string leftover in Directory.EnumerateFiles(Path.GetDirectoryName(path)!, Path.GetFileName(path) + ".*" + TemporarySuffix))
             {
-                if (File.GetLastWriteTimeUtc(leftover) < cutoff)
+                if (IsOwnTemporary(Path.GetFileName(path), Path.GetFileName(leftover)) && File.GetLastWriteTimeUtc(leftover) < cutoff)
                 {
                     TryDelete(leftover);
                 }
@@ -138,6 +147,22 @@ public sealed class AppConfigStore
         {
             // The folder could not be listed; leftovers wait for the next save.
         }
+    }
+
+    /// <summary>
+    /// True only for a name this store writes: the target's name, a dot, the
+    /// process id, a dash, 32 hex digits and the suffix. The folder pattern
+    /// also matches files the store never wrote, such as a backup someone named
+    /// "config.json.backup.tmp", and those are left alone.
+    /// </summary>
+    private static bool IsOwnTemporary(string target, string candidate)
+    {
+        int middle = target.Length + 1;
+        int length = candidate.Length - middle - TemporarySuffix.Length;
+        return length > 0
+            && candidate.StartsWith(target + ".", StringComparison.OrdinalIgnoreCase)
+            && candidate.EndsWith(TemporarySuffix, StringComparison.OrdinalIgnoreCase)
+            && OwnTemporaryMiddle.IsMatch(candidate.AsSpan(middle, length));
     }
 
     /// <summary>Deletes a file, read-only or not, tolerating one another process holds.</summary>
