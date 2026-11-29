@@ -48,6 +48,10 @@ jobs:
       # the hooks never passed through.
       - name: Check the coverage exclusion lists agree
         run: dotnet run scripts/dev/check-coverage-exclusions.cs
+      # The codeql workflow's SARIF filter runs outside the solution, so its tests are
+      # built in; the run also builds it with the analyzers on and warnings as errors.
+      - name: Self-test the SARIF filter
+        run: dotnet run scripts/ci/filter-sarif/Program.cs -- --selftest
       - run: dotnet format --verify-no-changes --severity error --no-restore
       - run: dotnet build --no-restore
       # A notice, not a gate: the collector prefers an older runtime where the
