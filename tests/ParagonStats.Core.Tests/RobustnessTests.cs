@@ -124,7 +124,7 @@ public sealed class RobustnessTests : IDisposable
 
         Assert.Equal(2, result.Sessions.Count);
         Assert.Equal(10, result.Sessions[0].Stats.Experience);
-        Assert.Equal(new DateTime(2024, 5, 12, 8, 5, 0), result.Sessions[0].LastSeen);
+        Assert.Equal(new DateTime(2024, 5, 12, 8, 5, 0, DateTimeKind.Unspecified), result.Sessions[0].LastSeen);
         Assert.Equal(1, result.UnattributedCount);
         Assert.Equal("Luna", result.Sessions[1].Character);
         Assert.Equal(30, result.Sessions[1].Stats.Experience);
@@ -164,7 +164,7 @@ public sealed class RobustnessTests : IDisposable
         Assert.Equal(0, result.UnattributedCount);
         Assert.Equal("Luna", result.Sessions[1].Character);
         Assert.Equal(20, result.Sessions[1].Stats.Experience);
-        Assert.Equal(new DateTime(2026, 8, 31, 9, 0, 0), result.Sessions[1].Start);
+        Assert.Equal(new DateTime(2026, 8, 31, 9, 0, 0, DateTimeKind.Unspecified), result.Sessions[1].Start);
     }
 
     [Fact]
@@ -185,7 +185,7 @@ public sealed class RobustnessTests : IDisposable
         CharacterSession session = Assert.Single(result.Sessions);
         Assert.Equal("Luna", session.Character);
         Assert.Equal(22, session.Stats.Experience);
-        Assert.Equal(new DateTime(2026, 8, 31, 9, 30, 0), session.Start);
+        Assert.Equal(new DateTime(2026, 8, 31, 9, 30, 0, DateTimeKind.Unspecified), session.Start);
         Assert.Equal(1, result.UnattributedCount);
     }
 
@@ -207,7 +207,7 @@ public sealed class RobustnessTests : IDisposable
         // PRIME, the pulse-opened SPARK sliver, and the banner-opened SPARK session.
         Assert.Equal(3, result.Sessions.Count);
         Assert.Equal(10, result.Sessions[0].Stats.Experience);
-        Assert.Equal(new DateTime(2026, 8, 31, 20, 0, 55), result.Sessions[0].LastSeen);
+        Assert.Equal(new DateTime(2026, 8, 31, 20, 0, 55, DateTimeKind.Unspecified), result.Sessions[0].LastSeen);
         Assert.Equal("Laser - SPARK", result.Sessions[1].Character);
         Assert.Equal("Laser - SPARK", result.Sessions[2].Character);
         Assert.Equal(20, result.Sessions[2].Stats.Experience);
@@ -278,7 +278,7 @@ public sealed class RobustnessTests : IDisposable
     [Fact]
     public void Pseudopet_prefix_applies_to_damage_only()
     {
-        Assert.True(LineParser.TryParse(new LogLine(new DateTime(2024, 5, 12, 8, 0, 0), "Fire Imp:  You have defeated Council Blaster"), out LogEvent parsed));
+        Assert.True(LineParser.TryParse(new LogLine(new DateTime(2024, 5, 12, 8, 0, 0, DateTimeKind.Unspecified), "Fire Imp:  You have defeated Council Blaster"), out LogEvent parsed));
         Assert.IsType<UncategorizedLine>(parsed); // never credited to the player
     }
 

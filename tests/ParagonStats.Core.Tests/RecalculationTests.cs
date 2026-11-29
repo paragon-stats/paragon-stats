@@ -229,7 +229,7 @@ public sealed class RecalculationTests : IDisposable
         string? source = Environment.GetEnvironmentVariable("PARAGON_SOURCE_DIR");
         Assert.SkipWhen(string.IsNullOrEmpty(source), "PARAGON_SOURCE_DIR not set");
 
-        string[] files = Directory.GetFiles(source!, "chatlog*.txt", SearchOption.AllDirectories);
+        string[] files = Directory.GetFiles(source, "chatlog*.txt", SearchOption.AllDirectories);
         Array.Sort(files, StringComparer.Ordinal);
 
         ReplayResult first = LogReplayer.Replay(files);

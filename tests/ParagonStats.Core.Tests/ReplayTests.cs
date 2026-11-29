@@ -156,7 +156,7 @@ public sealed class ReplayTests : IDisposable
         string? source = Environment.GetEnvironmentVariable("PARAGON_SOURCE_DIR");
         Assert.SkipWhen(string.IsNullOrEmpty(source), "PARAGON_SOURCE_DIR not set");
 
-        string[] files = Directory.GetFiles(source!, "chatlog*.txt", SearchOption.AllDirectories);
+        string[] files = Directory.GetFiles(source, "chatlog*.txt", SearchOption.AllDirectories);
         Array.Sort(files, StringComparer.Ordinal);
         ReplayResult result = LogReplayer.Replay(files);
         long total = result.Sessions.Sum(session => session.Messages.TotalCaptured);
