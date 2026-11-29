@@ -34,18 +34,6 @@ public static class ConsoleText
         return new FilteringWriter(inner);
     }
 
-    private static string Map(ReadOnlySpan<char> text, bool keepLineBreaks, string ending)
-    {
-        char[] mapped = new char[text.Length + ending.Length];
-        for (int i = 0; i < text.Length; i++)
-        {
-            mapped[i] = keepLineBreaks && text[i] is '\r' or '\n' ? text[i] : Printable(text[i]);
-        }
-
-        ending.CopyTo(0, mapped, text.Length, ending.Length);
-        return new string(mapped);
-    }
-
     /// <summary>
     /// One inner write per call that writes text - a string, a char, a char
     /// array, a span or a string builder - never one per character: on an
@@ -79,6 +67,10 @@ public static class ConsoleText
 
         public override void Write(ReadOnlySpan<char> buffer) => _inner.Write(Map(buffer, keepLineBreaks: true, string.Empty));
 
+        // The base class writes a builder chunk by chunk through Write, which
+        // keeps line breaks: a builder line must be one line like any other.
+        public override void Write(StringBuilder? value) => Write(value?.ToString());
+
         public override void WriteLine(char value) => WriteLine([value]);
 
         public override void WriteLine(char[]? buffer) => WriteLine(buffer.AsSpan());
@@ -91,17 +83,25 @@ public static class ConsoleText
 
         public override void WriteLine(string? value) => WriteLine(value.AsSpan());
 
-        // The base class writes a builder chunk by chunk through Write, which
-        // keeps line breaks: a builder line must be one line like any other.
-        public override void Write(StringBuilder? value) => Write(value?.ToString());
+        public override void WriteLine(ReadOnlySpan<char> buffer) => _inner.Write(Map(buffer, keepLineBreaks: false, NewLine));
 
         public override void WriteLine(StringBuilder? value) => WriteLine(value?.ToString());
 
         public override Task WriteLineAsync(StringBuilder? value, CancellationToken cancellationToken = default) =>
             _inner.WriteAsync(Map((value?.ToString()).AsSpan(), keepLineBreaks: false, NewLine).AsMemory(), cancellationToken);
 
-        public override void WriteLine(ReadOnlySpan<char> buffer) => _inner.Write(Map(buffer, keepLineBreaks: false, NewLine));
-
         public override void Flush() => _inner.Flush();
+
+        private static string Map(ReadOnlySpan<char> text, bool keepLineBreaks, string ending)
+        {
+            char[] mapped = new char[text.Length + ending.Length];
+            for (int i = 0; i < text.Length; i++)
+            {
+                mapped[i] = keepLineBreaks && text[i] is '\r' or '\n' ? text[i] : Printable(text[i]);
+            }
+
+            ending.CopyTo(0, mapped, text.Length, ending.Length);
+            return new string(mapped);
+        }
     }
 }
