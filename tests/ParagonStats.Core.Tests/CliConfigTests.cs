@@ -548,7 +548,8 @@ public sealed class CliConfigTests : IDisposable
         filtered.WriteLine("span".AsSpan());
         filtered.WriteLine();
         filtered.WriteLine('\r');
-        filtered.WriteLine(['a', '\n']);
+        char[] pair = ['a', '\n']; // an array, so the char[] overload runs rather than the span one
+        filtered.WriteLine(pair);
         filtered.WriteLine(['-', 'b', '\r'], 1, 2);
         filtered.Write('\n');
         filtered.Write("\U0001F600"); // a surrogate pair is two unprintable chars
