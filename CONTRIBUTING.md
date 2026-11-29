@@ -61,7 +61,8 @@ linter set and the config cannot drift either.
 ## Code style
 
 Enforced by `.editorconfig` and analyzers (StyleCop, Meziantou). Warnings are errors — fix at
-the source; nothing is suppressed (see the [C# guide](docs/style-guides/csharp.md#suppressions)).
+the source. No suppression is added and none exists in code; the configuration entries still to
+be removed are listed in the [C# guide](docs/style-guides/csharp.md#configuration-still-to-be-removed).
 
 ## Guides
 

@@ -8,8 +8,8 @@ the config.
 ## Conventions
 
 - **Nullable reference types** are enabled everywhere; don't disable them locally.
-- Fix analyzer findings **at the source**; nothing is suppressed. See
-  [Suppressions](#suppressions).
+- Fix analyzer findings **at the source**; no suppression is added and none exists
+  in code. See [Suppressions](#suppressions).
 - File-scoped namespaces; `using` directives outside the namespace.
 - Private fields `_camelCase`; everything public PascalCase (see `.editorconfig`).
 - A file-based script is `Program.cs` in a folder named for the tool, such as
@@ -108,14 +108,23 @@ is always kept. The script's `--selftest` runs in the `build` workflow.
 
 ## Suppressions
 
-Nothing is suppressed. A finding is fixed in code. Every way of hiding a finding
-counts as a suppression:
+No suppression is added, and none exists in code: a finding is fixed in code. The
+configuration that still switches rules off, lowers them or leaves code out of a
+measurement is the [table below](#configuration-still-to-be-removed), and nothing is
+added to it. Every way of hiding a finding counts as a suppression:
 
-- `#pragma warning disable`, `[SuppressMessage]` or `[UnconditionalSuppressMessage]`
-  in `src/`, `tests/`, `scripts/` or `tools/`, `<NoWarn>` in a project file, and
-  `#:property RunAnalyzers=false`, `TreatWarningsAsErrors=false` or
-  `EnforceCodeStyleInBuild=false` in a file-based script: `SuppressionTests` fails on
-  each.
+- In C# under `src/`, `tests/`, `scripts/` or `tools/`: a `#pragma warning disable`
+  or `#nullable disable` directive, a `SuppressMessage` or
+  `UnconditionalSuppressMessage` attribute in any form and on any target, or a
+  comment holding Sonar's `NOSONAR` marker or a CodeQL `codeql[` or `lgtm[` marker.
+  In a file-based script, a `#:property` that sets `NoWarn` or `WarningsNotAsErrors`
+  or turns `RunAnalyzers`, `TreatWarningsAsErrors`, `EnforceCodeStyleInBuild`,
+  `EnableNETAnalyzers` or `AnalysisMode` off. The same properties in a project,
+  props or targets file, and the same properties passed with `-p:`, `--property:` or
+  `/p:`, or the `-noWarn` and `-warnNotAsError` switches, in a workflow or the hook
+  configuration. `SuppressionTests` fails on each; `[ExcludeFromCodeCoverage]` and
+  `.editorconfig` severities are left to the coverage gate,
+  `check-coverage-exclusions` and the table below.
 - A rule switched off for a folder or a file in an `.editorconfig`, or its severity
   lowered there.
 - A coverage exclusion, a Sonar exclusion or ignore, or a filter on analysis
@@ -164,7 +173,8 @@ operating system. They are the only native calls in the repository.
 The calls use the source-generated `LibraryImport` form, so no `#pragma` is
 needed. The generator writes unsafe code, which is why
 `src/ParagonStats.Core/ParagonStats.Core.csproj` sets `AllowUnsafeBlocks`; no
-authored code is unsafe. `VirtualTerminal` reaches them through `IConsoleMode`, so
+authored code is unsafe, and `UnsafeCodeTests` fails on an `unsafe`, `fixed` or
+`stackalloc` keyword in any authored C# file. `VirtualTerminal` reaches them through `IConsoleMode`, so
 `VirtualTerminalTests` drives every outcome, escape sequences enabled and each
 failure falling back to plain text, and the coverage gate and Sonar measure both
 classes.
@@ -184,5 +194,5 @@ yet removed; each row is later work, and no entry is added to them.
 | `CA1707`, `SA1202` | `tests/.editorconfig` | `Snake_case` test names; helpers placed where they read best | Renaming the test methods; ordering the test members |
 | The 19 `dotnet_naming_rule.*.severity = suggestion` lines and the code-style options at `:silent` or `:suggestion` | root `.editorconfig` | Not recorded; at those severities the build reports nothing | Raising each to `warning` and fixing what it reports, or deleting the options that contradict the house rules |
 | `-classfilters` `System.Text.RegularExpressions.Generated.*` and `ParagonStats.Core.Config.AppConfigContext`; `sonar.coverage.exclusions` `**/AppConfigContext.cs` | `build.yml`, `sonar.yml` | Generated code | A file filter on generated `*.g.cs` files in place of the class filters |
-| `sonar.coverage.exclusions` `**/Program.cs` | `sonar.yml` | The CLI entry point is outside the coverage report | A test that runs the entry point under coverage |
+| `sonar.coverage.exclusions` `**/Program.cs` | `sonar.yml` | Every `Program.cs` is outside the coverage report: the CLI entry point, each script under `scripts/` (also under `scripts/**`) and `tools/pr-summary/Program.cs`, which before the move to `Program.cs` was measured as uncovered | A test that runs the entry point under coverage, and coverage for the scripts |
 | `sonar.coverage.exclusions` `scripts/**` | `sonar.yml` | The scripts run outside the solution and have no coverage report | Coverage for the scripts, or moving their logic into tested code |
