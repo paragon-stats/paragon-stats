@@ -31,6 +31,23 @@ public sealed class ShortIdentifierAnalyzerTests
 
             void Do(int xy);
         }
+
+        public interface IShortProperty
+        {
+            int Ab { get; }
+        }
+
+        public abstract class Paired
+        {
+            public abstract (int ab, int cd) Pair();
+
+            public abstract void Take((int ab, int cd) pair);
+        }
+
+        public interface ITupled
+        {
+            (string ab, int cd) Get();
+        }
         """;
 
     [Theory]
@@ -43,27 +60,34 @@ public sealed class ShortIdentifierAnalyzerTests
     [InlineData("class Sample { bool Run(string text) => int.TryParse(text, out var vv); }", "vv")]
     [InlineData("class Sample { void Run(object value) { if (value is string st) { } } }", "st")]
 
-    // The loop counters are no longer exempt.
+    // The loop counters are not exempt.
     [InlineData("class Sample { void Run() { for (int i = 0; i < 1; i++) { } } }", "i")]
     [InlineData("class Sample { void Run() { for (int j = 0; j < 1; j++) { } } }", "j")]
     [InlineData("class Sample { void Run() { for (int k = 0; k < 1; k++) { } } }", "k")]
-    [InlineData("class Sample { private int _i; }", "_i")]
 
-    // Parameters, including lambdas.
+    // Parameters, in every declaration that has them.
     [InlineData("class Sample { void Run(int ab) { } }", "ab")]
+    [InlineData("class Sample { Sample(int ab) { } }", "ab")]
+    [InlineData("class Sample(int ab) { }", "ab")]
+    [InlineData("class Sample { int this[int ab] => ab; }", "ab")]
+    [InlineData("class Sample { public static Sample operator +(Sample ab, Sample right) => ab; }", "ab")]
+    [InlineData("delegate void Run(int ab);", "ab")]
     [InlineData("using System; class Sample { void Run() { Func<int, int> mapper = a => a; } }", "a")]
-
-    // Leading underscores are decoration, not meaning.
-    [InlineData("class Sample { private int _id; }", "_id")]
-    [InlineData("class Sample { private int __ab; }", "__ab")]
+    [InlineData("using System; class Sample { void Run() { Func<int, int> mapper = (int ab) => ab; } }", "ab")]
+    [InlineData("using System; class Sample { void Run() { Func<int, int> mapper = delegate (int ab) { return ab; }; } }", "ab")]
+    [InlineData("class Sample { void Run() { int Local(int ab) => ab; } }", "ab")]
 
     // Type parameters.
     [InlineData("class Sample<T> { }", "T")]
     [InlineData("class Sample { void Run<T>() { } }", "T")]
+    [InlineData("class Sample { void Run() { void Local<T>() { } } }", "T")]
+    [InlineData("delegate void Run<T>();", "T")]
 
     // Tuple element names, declared and in an expression.
     [InlineData("class Sample { (int ab, int count) Run() => default; }", "ab")]
+    [InlineData("class Sample { void Run() { (int ab, int count) pair = default; } }", "ab")]
     [InlineData("class Sample { void Run() { var pair = (ab: 1, count: 2); } }", "ab")]
+    [InlineData("using Pair = (int ab, int count); class Sample { }", "ab")]
 
     // Query range variables.
     [InlineData("using System.Linq; class Sample { object Run(int[] items) => from ab in items select ab; }", "ab")]
@@ -84,6 +108,7 @@ public sealed class ShortIdentifierAnalyzerTests
     [InlineData("class Sample { int Ab { get; set; } }", "Ab")]
     [InlineData("class Sample { event System.Action Ab; }", "Ab")]
     [InlineData("class Sample { event System.Action Ab { add { } remove { } } }", "Ab")]
+    [InlineData("class Sample { private int id; }", "id")]
     [InlineData("enum Colour { Ab, Red }", "Ab")]
     [InlineData("namespace Ab.Inner { class Sample { } }", "Ab")]
     [InlineData("namespace Outer.Ab;", "Ab")]
@@ -92,11 +117,38 @@ public sealed class ShortIdentifierAnalyzerTests
     [InlineData("class Sample { object Run() => new { Ab = 1 }; }", "Ab")]
     [InlineData("class Sample { void Run() { ab: return; } }", "ab")]
     [InlineData("using Ab = System.Text.StringBuilder; class Sample { }", "Ab")]
+    [InlineData("extern alias Lb; class Sample { }", "Lb")]
     public async Task Short_identifiers_are_reported(string source, string expected)
     {
         Diagnostic diagnostic = Assert.Single(await AnalyzerCompilation.AnalyzeAsync(source).ConfigureAwait(true));
         Assert.Equal(ShortIdentifierAnalyzer.DiagnosticId, diagnostic.Id);
         Assert.Equal($"'{expected}' is shorter than 3 characters - name it for what it holds", diagnostic.GetMessage(CultureInfo.InvariantCulture));
+    }
+
+    [Theory]
+
+    // Leading underscores are decoration, not meaning, and a name made only of
+    // underscores is not the discard.
+    [InlineData("class Sample { private int _id; }", "_id")]
+    [InlineData("class Sample { private int __ab; }", "__ab")]
+    [InlineData("class Sample { private int _i; }", "_i")]
+    [InlineData("class Sample { private int __; }", "__")]
+    [InlineData("class Sample { void Run(int __) { } }", "__")]
+    public async Task Names_short_after_their_underscores_are_reported(string source, string expected)
+    {
+        Diagnostic diagnostic = Assert.Single(await AnalyzerCompilation.AnalyzeAsync(source).ConfigureAwait(true));
+        Assert.Equal(ShortIdentifierAnalyzer.DiagnosticId, diagnostic.Id);
+        Assert.Equal($"'{expected}' is shorter than 3 characters after its leading underscores - name it for what it holds", diagnostic.GetMessage(CultureInfo.InvariantCulture));
+    }
+
+    [Fact]
+    public async Task Every_underscore_only_lambda_parameter_but_the_discard_is_reported()
+    {
+        const string source = "using System; class Sample { void Run() { Func<int, int, int> pick = (__, ___) => 0; Func<int, int, int> skip = (_, _) => 0; } }";
+
+        ImmutableArray<Diagnostic> diagnostics = await AnalyzerCompilation.AnalyzeAsync(source).ConfigureAwait(true);
+
+        Assert.Equal(["__", "___"], diagnostics.Select(diagnostic => Spelling(source, diagnostic)), StringComparer.Ordinal);
     }
 
     [Theory]
@@ -128,9 +180,10 @@ public sealed class ShortIdentifierAnalyzerTests
     [InlineData("class Sample { void Run() { for (int lineIndex = 0; lineIndex < 1; lineIndex++) { } } }")]
     [InlineData("class Sample { void Run() { int iiiv = 1; } }")]
 
-    // Names the language fixes: constructors, operators, conversions,
-    // accessors, indexers, Main, and an anonymous member named by its value.
-    [InlineData("class Sample { Sample() { } public static Sample operator +(Sample left, Sample right) => left; public static implicit operator int(Sample sample) => 0; int this[int index] => index; static void Main() { } }")]
+    // Declarations the code gives no name: constructors, operators,
+    // conversions, accessors and their `value`, indexers, the global
+    // namespace, and an anonymous member named by its value.
+    [InlineData("class Sample { Sample() { } public static Sample operator +(Sample left, Sample right) => left; public static implicit operator int(Sample sample) => 0; int this[int index] => index; int Count { get => 0; set { } } static void Main() { } }")]
     [InlineData("class Sample { object Run(int count) => new { count }; }")]
 
     // A tuple element without a name, and generated code.
@@ -157,6 +210,15 @@ public sealed class ShortIdentifierAnalyzerTests
 
     // An explicit interface implementation of each.
     [InlineData("class Plot : IPlot { int IPlot.Ab => 1; event System.EventHandler IPlot.On { add { } remove { } } void IPlot.Do(int xy) { } }")]
+
+    // Tuple element names in the signature of an override or an
+    // implementation must match the base (CS8139, CS8141).
+    [InlineData("class Pairs : Paired { public override (int ab, int cd) Pair() => default; public override void Take((int ab, int cd) pair) { } }")]
+    [InlineData("class Tuples : ITupled { public (string ab, int cd) Get() => default; }")]
+    [InlineData("class Tuples : ITupled { (string ab, int cd) ITupled.Get() => default; }")]
+
+    // A positional record parameter that declares an interface's property.
+    [InlineData("record Point(int Ab) : IShortProperty;")]
     public async Task Names_fixed_by_another_assembly_are_left_alone(string source)
     {
         MetadataReference library = AnalyzerCompilation.Compile(Library);
@@ -166,16 +228,66 @@ public sealed class ShortIdentifierAnalyzerTests
 
     [Theory]
 
+    // Inside an override's body the names are the code's own again.
+    [InlineData("class Square : Shape { public override int Ab(int xy) { (int ab, int count) pair = default; return xy; } }")]
+    [InlineData("class Square : Shape { public override int Ab(int xy) => default((int ab, int count)).count; }")]
+    public async Task A_tuple_in_an_overriding_body_is_reported(string source)
+    {
+        MetadataReference library = AnalyzerCompilation.Compile(Library);
+
+        Diagnostic diagnostic = Assert.Single(await AnalyzerCompilation.AnalyzeAsync(source, library).ConfigureAwait(true));
+        Assert.Equal(source.IndexOf("ab,", StringComparison.Ordinal), diagnostic.Location.SourceSpan.Start);
+    }
+
+    [Fact]
+    public async Task A_partial_method_whose_definition_is_generated_is_left_alone()
+    {
+        // The definition fixes the names (CS8826 refuses an implementation
+        // whose parameter names differ), and generated code is not analysed.
+        (string Path, string Text)[] files =
+        [
+            ("Partner.g.cs", "partial class Partner { partial void Gpm(int gx); }"),
+            ("Partner.cs", "partial class Partner { partial void Gpm(int gx) { } }"),
+        ];
+
+        Assert.Empty(await AnalyzerCompilation.AnalyzeFilesAsync(files).ConfigureAwait(true));
+    }
+
+    [Theory]
+
     // A base declaration in this compilation is reported where it is
     // declared, once, and not again at each member that fulfils it.
-    [InlineData("class Base { public virtual void Ab() { } } class Derived : Base { public override void Ab() { } }")]
-    [InlineData("interface IPlot { int Ab { get; } } class Plot : IPlot { public int Ab => 1; }")]
-    [InlineData("interface IPlot { void Run(int ab); } class Plot : IPlot { public void Run(int ab) { } }")]
+    [InlineData("class Base { public virtual void Ab() { } } class Derived : Base { public override void Ab() { } }", "Ab")]
+    [InlineData("interface IPlot { int Ab { get; } } class Plot : IPlot { public int Ab => 1; }", "Ab")]
+    [InlineData("interface IPlot { void Run(int ab); } class Plot : IPlot { public void Run(int ab) { } }", "ab")]
 
     // A positional record declares a parameter and a property from one name.
-    [InlineData("record Point(int Ab);")]
-    public async Task A_name_chosen_once_is_reported_once(string source) =>
-        Assert.Single(await AnalyzerCompilation.AnalyzeAsync(source).ConfigureAwait(true));
+    [InlineData("record Point(int Ab);", "Ab")]
+
+    // A partial type or member is reported at its first declaration only.
+    [InlineData("partial class Ab { } partial class Ab { }", "Ab")]
+    [InlineData("partial class Sample { partial void Ab(); partial void Ab() { } }", "Ab")]
+    [InlineData("partial class Sample { partial void Run(int ab); partial void Run(int ab) { } }", "ab")]
+    [InlineData("partial class Sample { partial int Ab { get; } partial int Ab => 1; }", "Ab")]
+    public async Task A_name_chosen_once_is_reported_once_where_it_is_chosen(string source, string name)
+    {
+        Diagnostic diagnostic = Assert.Single(await AnalyzerCompilation.AnalyzeAsync(source).ConfigureAwait(true));
+        Assert.Equal(source.IndexOf(name, StringComparison.Ordinal), diagnostic.Location.SourceSpan.Start);
+    }
+
+    [Theory]
+
+    // Tuple element names fulfilled by an implementation, implicit or explicit.
+    [InlineData("interface ITupled { (string ab, int cd) Get(); } class Tuples : ITupled { public (string ab, int cd) Get() => default; }")]
+    [InlineData("interface ITupled { (string ab, int cd) Get(); } class Tuples : ITupled { (string ab, int cd) ITupled.Get() => default; }")]
+    public async Task Tuple_names_are_reported_where_the_interface_declares_them(string source)
+    {
+        ImmutableArray<Diagnostic> diagnostics = await AnalyzerCompilation.AnalyzeAsync(source).ConfigureAwait(true);
+
+        Assert.Equal(
+            [source.IndexOf("ab", StringComparison.Ordinal), source.IndexOf("cd", StringComparison.Ordinal)],
+            diagnostics.Select(diagnostic => diagnostic.Location.SourceSpan.Start).Order());
+    }
 
     [Fact]
     public async Task Every_short_identifier_in_a_file_is_reported()
@@ -201,4 +313,7 @@ public sealed class ShortIdentifierAnalyzerTests
             analyzer.SupportedDiagnostics.Select(descriptor => descriptor.Id),
             StringComparer.Ordinal);
     }
+
+    private static string Spelling(string source, Diagnostic diagnostic) =>
+        source.Substring(diagnostic.Location.SourceSpan.Start, diagnostic.Location.SourceSpan.Length);
 }

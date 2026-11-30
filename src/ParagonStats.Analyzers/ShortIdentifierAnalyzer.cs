@@ -14,9 +14,9 @@ namespace ParagonStats.Analyzers;
 /// names, the filler list and why nothing off the shelf can express them are
 /// documented once in docs/style-guides/csharp.md (#234, #354).
 /// Scope: every name the code declares. A name the code does not choose - an
-/// override, an interface implementation, the parameters and type parameters
-/// of those, operators, accessors, compiler-generated symbols - is exempt by
-/// construction, and generated code is not analysed.
+/// override, an interface implementation, a partial member's implementation,
+/// and the parameters, type parameters and tuple element names of those - is
+/// exempt by construction, and generated code is not analysed.
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class ShortIdentifierAnalyzer : DiagnosticAnalyzer
@@ -28,19 +28,23 @@ public sealed class ShortIdentifierAnalyzer : DiagnosticAnalyzer
     /// <summary>Measured after leading underscores are stripped, so `_id` violates and `_` does not.</summary>
     private const int MinimumLength = 3;
 
+    /// <summary>The reason <see cref="Verdict"/> gives for a filler name, which PS0002 reports.</summary>
+    private const string FillerReason = "names nothing";
+
+    /// <summary>The longest word on the filler list; a longer name cannot be one.</summary>
+    private const int LongestFiller = 5;
+
     /// <summary>
-    /// The exemptions, and only these: the game's own words (which already
-    /// appear as xpRate/infRate). The discard needs no entry - it is empty
-    /// once its underscore is stripped. `ex` is deliberately absent - a
-    /// caught exception is named `exception`.
+    /// The short names allowed besides the discard: the game's own word `xp`.
+    /// `inf`, the other one, is three characters and passes on its length.
+    /// `ex` is deliberately absent - a caught exception is named `exception`.
     /// </summary>
-    private static readonly ImmutableHashSet<string> Allowed =
-        ImmutableHashSet.Create(StringComparer.OrdinalIgnoreCase, "xp", "inf");
+    private static readonly HashSet<string> Allowed = new(StringComparer.OrdinalIgnoreCase) { "xp" };
 
     /// <summary>Abbreviations that name nothing when they are the whole name.</summary>
-    private static readonly ImmutableHashSet<string> Filler = ImmutableHashSet.Create(
-        StringComparer.OrdinalIgnoreCase,
-        ["tmp", "temp", "buf", "buff", "ctx", "cfg", "conf", "res", "val", "obj", "str", "arr", "idx", "num", "ptr", "ret", "cnt", "len", "lst", "dict", "mgr", "msg", "req", "resp", "prm", "var", "tbl", "cur", "ele", "elem", "fn", "func", "proc", "param", "dto", "rv"]);
+    private static readonly HashSet<string> Filler = new(
+        ["tmp", "temp", "buf", "buff", "ctx", "cfg", "conf", "res", "val", "obj", "str", "arr", "idx", "num", "ptr", "ret", "cnt", "len", "lst", "dict", "mgr", "msg", "req", "resp", "prm", "var", "tbl", "cur", "ele", "elem", "fn", "func", "proc", "param", "dto", "rv"],
+        StringComparer.OrdinalIgnoreCase);
 
     private static readonly DiagnosticDescriptor Rule = new(
         DiagnosticId,
@@ -49,7 +53,7 @@ public sealed class ShortIdentifierAnalyzer : DiagnosticAnalyzer
         "Naming",
         DiagnosticSeverity.Warning,
         isEnabledByDefault: true,
-        description: "Short identifiers force the reader to reconstruct meaning from context. Allowed: _, xp, inf.");
+        description: "A name shorter than three characters after its leading underscores, or one letter repeated, forces the reader to reconstruct meaning from context. Allowed: _, xp, inf.");
 
     private static readonly DiagnosticDescriptor FillerRule = new(
         FillerDiagnosticId,
@@ -74,8 +78,9 @@ public sealed class ShortIdentifierAnalyzer : DiagnosticAnalyzer
         context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
         context.EnableConcurrentExecution();
 
-        // Members and types are symbols, so whether the code chose the name
-        // is a question about the symbol, not its syntax.
+        // Members and types are symbols, so whether the code chose a name -
+        // the member's own, or its parameters' and type parameters' - is
+        // decided once per member, not once per parameter.
         context.RegisterSymbolAction(
             AnalyzeSymbol,
             SymbolKind.NamedType,
@@ -89,12 +94,13 @@ public sealed class ShortIdentifierAnalyzer : DiagnosticAnalyzer
         context.RegisterSyntaxNodeAction(
             AnalyzeDeclaration,
             SyntaxKind.VariableDeclarator,
-            SyntaxKind.Parameter,
-            SyntaxKind.TypeParameter,
             SyntaxKind.ForEachStatement,
             SyntaxKind.CatchDeclaration,
             SyntaxKind.SingleVariableDesignation,
             SyntaxKind.LocalFunctionStatement,
+            SyntaxKind.SimpleLambdaExpression,
+            SyntaxKind.ParenthesizedLambdaExpression,
+            SyntaxKind.AnonymousMethodExpression,
             SyntaxKind.TupleElement,
             SyntaxKind.TupleExpression,
             SyntaxKind.FromClause,
@@ -104,7 +110,8 @@ public sealed class ShortIdentifierAnalyzer : DiagnosticAnalyzer
             SyntaxKind.QueryContinuation,
             SyntaxKind.AnonymousObjectMemberDeclarator,
             SyntaxKind.LabeledStatement,
-            SyntaxKind.UsingDirective);
+            SyntaxKind.UsingDirective,
+            SyntaxKind.ExternAliasDirective);
     }
 
     private static void AnalyzeSymbol(SymbolAnalysisContext context)
@@ -112,39 +119,55 @@ public sealed class ShortIdentifierAnalyzer : DiagnosticAnalyzer
         // A compiler-generated symbol, such as an event field's backing
         // field, reaches no symbol action, so it needs no test here.
         ISymbol symbol = context.Symbol;
-        if (IsChosenElsewhere(symbol) || !IsNamedByTheCode(symbol))
+        if (IsChosenElsewhere(symbol))
         {
             return;
         }
 
-        foreach (Location location in symbol.Locations.Where(location => location.IsInSource))
+        if (!IsNamedByItsParameter(symbol))
         {
-            Report(context.ReportDiagnostic, symbol.Name, location);
+            Report(context, symbol);
+        }
+
+        foreach (ISymbol declared in DeclaredWith(symbol))
+        {
+            Report(context, declared);
         }
     }
 
     /// <summary>
-    /// Operators, conversions, constructors, accessors and explicit interface
-    /// implementations carry a name the language fixes; an indexer is `this`.
-    /// A positional record's property is named by its parameter, checked there.
+    /// The parameters and type parameters a member declares. An accessor's
+    /// belong to its property or are the implicit `value`; a delegate's are
+    /// its Invoke method's, which reaches no symbol action of its own.
     /// </summary>
-    private static bool IsNamedByTheCode(ISymbol symbol) => symbol switch
+    private static IEnumerable<ISymbol> DeclaredWith(ISymbol symbol) => symbol switch
     {
-        IMethodSymbol method => method.MethodKind == MethodKind.Ordinary,
-        IPropertySymbol property => !property.IsIndexer && !property.DeclaringSyntaxReferences.Any(reference => reference.GetSyntax() is ParameterSyntax),
-        INamespaceSymbol namespaceSymbol => !namespaceSymbol.IsGlobalNamespace,
-        _ => true,
+        INamedTypeSymbol type => type.TypeParameters.Concat<ISymbol>(type.DelegateInvokeMethod?.Parameters ?? []),
+        IMethodSymbol { AssociatedSymbol: null } method => method.TypeParameters.Concat<ISymbol>(method.Parameters.Where(parameter => !IsPropertyChosenElsewhere(parameter))),
+        IPropertySymbol property => property.Parameters,
+        _ => [],
     };
 
+    /// <summary>A positional record's property is named by its parameter, checked there.</summary>
+    private static bool IsNamedByItsParameter(ISymbol symbol) =>
+        symbol is IPropertySymbol property && property.DeclaringSyntaxReferences.Any(reference => reference.GetSyntax() is ParameterSyntax);
+
+    /// <summary>A positional record's parameter declares a property, which may implement an interface's.</summary>
+    private static bool IsPropertyChosenElsewhere(IParameterSymbol parameter) =>
+        parameter.ContainingSymbol is IMethodSymbol { MethodKind: MethodKind.Constructor } constructor
+        && constructor.ContainingType.GetMembers(parameter.Name)
+            .Any(member => IsNamedByItsParameter(member) && IsChosenElsewhere(member));
+
     /// <summary>
-    /// An override or an interface implementation takes its name from the
-    /// declaration it fulfils. Where that declaration is in this compilation
-    /// it is checked there; where it is in another assembly the name is not
-    /// this code's to change.
+    /// An override, an interface implementation or a partial member's
+    /// implementation takes its names from the declaration it fulfils. Where
+    /// that declaration is in this compilation it is checked there; where it
+    /// is in another assembly or in generated code the name is not this
+    /// code's to change.
     /// </summary>
     private static bool IsChosenElsewhere(ISymbol symbol)
     {
-        if (symbol.IsOverride || HasExplicitImplementation(symbol))
+        if (symbol.IsOverride || HasExplicitImplementationOrDefinition(symbol))
         {
             return true;
         }
@@ -157,10 +180,10 @@ public sealed class ShortIdentifierAnalyzer : DiagnosticAnalyzer
                 .Any(member => SymbolEqualityComparer.Default.Equals(owner.FindImplementationForInterfaceMember(member), symbol));
     }
 
-    private static bool HasExplicitImplementation(ISymbol symbol) => symbol switch
+    private static bool HasExplicitImplementationOrDefinition(ISymbol symbol) => symbol switch
     {
-        IMethodSymbol method => !method.ExplicitInterfaceImplementations.IsEmpty,
-        IPropertySymbol property => !property.ExplicitInterfaceImplementations.IsEmpty,
+        IMethodSymbol method => !method.ExplicitInterfaceImplementations.IsEmpty || method.PartialDefinitionPart is not null,
+        IPropertySymbol property => !property.ExplicitInterfaceImplementations.IsEmpty || property.PartialDefinitionPart is not null,
         IEventSymbol eventSymbol => !eventSymbol.ExplicitInterfaceImplementations.IsEmpty,
         _ => false,
     };
@@ -169,19 +192,40 @@ public sealed class ShortIdentifierAnalyzer : DiagnosticAnalyzer
     {
         SyntaxNode node = context.Node;
 
-        // A parameter or type parameter of an override or an implementation
-        // matches the declaration it fulfils (CA1725 holds parameters to it).
-        if (node is ParameterSyntax or TypeParameterSyntax
-            && context.SemanticModel.GetDeclaredSymbol(node, context.CancellationToken)?.ContainingSymbol is { } owner
-            && IsChosenElsewhere(owner))
+        // Tuple element names in a signature must match the declaration an
+        // override or an implementation fulfils (CS8139, CS8141).
+        if (node is TupleElementSyntax
+            && SignatureOwner(node) is { } member
+            && context.SemanticModel.GetDeclaredSymbol(member, context.CancellationToken) is { } symbol
+            && IsChosenElsewhere(symbol))
         {
             return;
         }
 
         foreach (SyntaxToken identifier in DeclaredIdentifiers(node))
         {
-            Report(context.ReportDiagnostic, identifier.ValueText, identifier.GetLocation());
+            if (Verdict(identifier.ValueText) is { } reason)
+            {
+                context.ReportDiagnostic(Create(reason, identifier.GetLocation(), identifier.ValueText));
+            }
         }
+    }
+
+    /// <summary>The member whose signature holds the node, or null when the node is inside a body.</summary>
+    private static MemberDeclarationSyntax? SignatureOwner(SyntaxNode node)
+    {
+        foreach (SyntaxNode ancestor in node.Ancestors())
+        {
+            switch (ancestor)
+            {
+                case BlockSyntax or ArrowExpressionClauseSyntax:
+                    return null;
+                case MemberDeclarationSyntax member:
+                    return member;
+            }
+        }
+
+        return null;
     }
 
     private static IEnumerable<SyntaxToken> DeclaredIdentifiers(SyntaxNode node) => node switch
@@ -189,12 +233,18 @@ public sealed class ShortIdentifierAnalyzer : DiagnosticAnalyzer
         // A field or an event field is a symbol, checked once by AnalyzeSymbol.
         VariableDeclaratorSyntax { Parent.Parent: BaseFieldDeclarationSyntax } => [],
         VariableDeclaratorSyntax declarator => [declarator.Identifier],
-        ParameterSyntax parameter => [parameter.Identifier],
-        TypeParameterSyntax typeParameter => [typeParameter.Identifier],
         ForEachStatementSyntax loop => [loop.Identifier],
         CatchDeclarationSyntax caught => [caught.Identifier],
         SingleVariableDesignationSyntax designation => [designation.Identifier],
-        LocalFunctionStatementSyntax function => [function.Identifier],
+        LocalFunctionStatementSyntax function =>
+        [
+            function.Identifier,
+            .. function.TypeParameterList?.Parameters.Select(typeParameter => typeParameter.Identifier) ?? [],
+            .. function.ParameterList.Parameters.Select(parameter => parameter.Identifier),
+        ],
+        SimpleLambdaExpressionSyntax lambda => [lambda.Parameter.Identifier],
+        ParenthesizedLambdaExpressionSyntax lambda => lambda.ParameterList.Parameters.Select(parameter => parameter.Identifier),
+        AnonymousMethodExpressionSyntax method => method.ParameterList?.Parameters.Select(parameter => parameter.Identifier) ?? [],
         TupleElementSyntax element => [element.Identifier],
         TupleExpressionSyntax tuple => tuple.Arguments.Where(argument => argument.NameColon is not null).Select(argument => argument.NameColon!.Name.Identifier),
         FromClauseSyntax fromClause => [fromClause.Identifier],
@@ -205,32 +255,69 @@ public sealed class ShortIdentifierAnalyzer : DiagnosticAnalyzer
         AnonymousObjectMemberDeclaratorSyntax { NameEquals: { } member } => [member.Name.Identifier],
         LabeledStatementSyntax label => [label.Identifier],
         UsingDirectiveSyntax { Alias: { } alias } => [alias.Name.Identifier],
+        ExternAliasDirectiveSyntax externAlias => [externAlias.Identifier],
         _ => [],
     };
 
-    private static void Report(Action<Diagnostic> report, string name, Location location)
+    /// <summary>
+    /// Reports a symbol at its first source location: a partial type's other
+    /// parts repeat the name rather than choose it again.
+    /// </summary>
+    private static void Report(SymbolAnalysisContext context, ISymbol symbol)
     {
-        // Leading underscores are decoration, not meaning: a private field
-        // named _id is as opaque as one named id. Strip them before every
-        // test, or `_xp` would fail a rule that clears `xp` - and
-        // `_camelCase` is this repo's field convention.
-        string bare = name.TrimStart('_');
-        if (bare.Length == 0 || Allowed.Contains(bare))
+        if (Verdict(symbol.Name) is { } reason && symbol.Locations.FirstOrDefault(location => location.IsInSource) is { } location)
         {
-            return;
+            context.ReportDiagnostic(Create(reason, location, symbol.Name));
+        }
+    }
+
+    private static Diagnostic Create(string reason, Location location, string name) =>
+        string.Equals(reason, FillerReason, StringComparison.Ordinal)
+            ? Diagnostic.Create(FillerRule, location, name)
+            : Diagnostic.Create(Rule, location, name, reason);
+
+    /// <summary>Why a name breaks a rule, or null when it breaks none.</summary>
+    private static string? Verdict(string name)
+    {
+        // No name (an unnamed tuple element, the global namespace), or the discard.
+        if (name.Length == 0 || string.Equals(name, "_", StringComparison.Ordinal))
+        {
+            return null;
         }
 
-        if (Filler.Contains(bare))
+        // Leading underscores are decoration, not meaning: a private field
+        // named _id is as opaque as one named id, and `_camelCase` is this
+        // repo's field convention, so `_xp` passes as `xp` does.
+        string bare = name.TrimStart('_');
+        if (bare.Length <= LongestFiller && Filler.Contains(bare))
         {
-            report(Diagnostic.Create(FillerRule, location, name));
+            return FillerReason;
         }
-        else if (bare.Length < MinimumLength)
+
+        if (bare.Length < MinimumLength)
         {
-            report(Diagnostic.Create(Rule, location, name, $"is shorter than {MinimumLength} characters"));
+            if (Allowed.Contains(bare))
+            {
+                return null;
+            }
+
+            return bare.Length == name.Length ? "is shorter than 3 characters" : "is shorter than 3 characters after its leading underscores";
         }
-        else if (bare.All(letter => char.ToUpperInvariant(letter) == char.ToUpperInvariant(bare[0])))
+
+        return IsOneLetterRepeated(bare) ? "is one letter repeated" : null;
+    }
+
+    private static bool IsOneLetterRepeated(string bare)
+    {
+        char first = char.ToUpperInvariant(bare[0]);
+        for (int position = 1; position < bare.Length; position++)
         {
-            report(Diagnostic.Create(Rule, location, name, "is one letter repeated"));
+            if (char.ToUpperInvariant(bare[position]) != first)
+            {
+                return false;
+            }
         }
+
+        return true;
     }
 }

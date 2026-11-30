@@ -12,8 +12,12 @@ internal static class AnalyzerCompilation
 {
     private static readonly CSharpCompilationOptions Options = new(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable);
 
-    public static async Task<ImmutableArray<Diagnostic>> AnalyzeAsync(string source, params MetadataReference[] libraries) =>
-        await Create("AnalyzerTests", source, libraries)
+    public static Task<ImmutableArray<Diagnostic>> AnalyzeAsync(string source, params MetadataReference[] libraries) =>
+        AnalyzeFilesAsync([("Sample.cs", source)], libraries);
+
+    /// <summary>Several files, named so a `.g.cs` one counts as generated code.</summary>
+    public static async Task<ImmutableArray<Diagnostic>> AnalyzeFilesAsync(IEnumerable<(string Path, string Text)> files, params MetadataReference[] libraries) =>
+        await Create("AnalyzerTests", files, libraries)
             .WithAnalyzers([new ShortIdentifierAnalyzer()])
             .GetAnalyzerDiagnosticsAsync(TestContext.Current.CancellationToken)
             .ConfigureAwait(false);
@@ -22,12 +26,12 @@ internal static class AnalyzerCompilation
     public static MetadataReference Compile(string source)
     {
         using MemoryStream image = new();
-        EmitResult result = Create("Library", source, []).Emit(image, cancellationToken: TestContext.Current.CancellationToken);
+        EmitResult result = Create("Library", [("Library.cs", source)], []).Emit(image, cancellationToken: TestContext.Current.CancellationToken);
         Assert.True(result.Success, string.Join(Environment.NewLine, result.Diagnostics));
         return MetadataReference.CreateFromImage(image.ToArray());
     }
 
-    private static CSharpCompilation Create(string assemblyName, string source, IEnumerable<MetadataReference> libraries)
+    private static CSharpCompilation Create(string assemblyName, IEnumerable<(string Path, string Text)> files, IEnumerable<MetadataReference> libraries)
     {
         string platform = (string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!;
         IEnumerable<MetadataReference> references = platform
@@ -37,7 +41,7 @@ internal static class AnalyzerCompilation
 
         return CSharpCompilation.Create(
             assemblyName,
-            [CSharpSyntaxTree.ParseText(source, cancellationToken: TestContext.Current.CancellationToken)],
+            files.Select(file => CSharpSyntaxTree.ParseText(file.Text, path: file.Path, cancellationToken: TestContext.Current.CancellationToken)),
             references.Concat(libraries),
             Options);
     }
