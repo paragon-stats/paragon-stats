@@ -18,32 +18,79 @@ the config.
   with the analyzers on and warnings as errors, and fails on a C# file under `scripts/`
   or `tools/` with any other name.
 
-## Naming: identifiers are at least three characters
+## Naming: every declared name says what it holds
 
-Locals, parameters (lambdas included), `foreach`/`for` variables, `catch`
-declarations, `out var`, pattern designations **and fields** (including consts
-and event fields) must be at least three characters, measured after leading
-underscores: `_id` violates, `_` does not. Types, methods and properties are out
-of scope.
+A name means something to a reader who has never seen the code. Each rule below
+names the check that enforces it: `PS0001`, `PS0002`, or review only. Both checks
+are in `src/ParagonStats.Analyzers`, load into every other project and every file-based
+script, and fail `dotnet build` like every other rule here.
 
-Allowed short names, and only these: `_`, `xp`, `inf`, `i`, `j`, `k` — with or
-without a leading underscore, so `_xp` is fine. `xp` and `inf` are the game's own
-vocabulary and already appear as `xpRate`/`infRate`; `ex` is deliberately **not**
-on the list, so a caught exception is named `exception`. The list is code, not
-config: extending it means a PR against `ShortIdentifierAnalyzer` and its
-`AnalyzerReleases` files.
+- **Every declared name is at least three characters** (`PS0001`), measured after
+  leading underscores: `_id` violates, `_` does not. Declared names are locals,
+  parameters (lambdas included), `foreach` and `for` variables, `catch`
+  declarations, `out var` and pattern designations, type parameters, tuple element
+  names (in a tuple type and in a tuple expression), query range variables (`from`,
+  `let`, `join`, `into`), local functions, anonymous object members, labels, `using`
+  aliases, and the names of types, methods, properties, events, fields (consts and
+  event fields included), enum members, delegates and namespace segments.
+- **Allowed short names, and only these** (`PS0001`): the discard `_`, and the
+  game's own words `xp` and `inf`, in any case and with or without a leading
+  underscore, so `_xp` and `Xp` pass. They already appear as `xpRate` and `infRate`.
+  `ex` is not on the list, so a caught exception is named `exception`.
+- **A loop counter is named for what it counts** (`PS0001`): `i`, `j` and `k` are
+  not allowed. From this repository: `for (int i ...)` became `charIndex` in
+  `ChatLogTailer`, `position` in `CollectionPolicy.TimestampShapeHolds`,
+  `recordIndex` in `check-encoding`, `lineIndex` in `verify-binary`, and `depth`
+  and `fileNumber` in `WatcherSafetyTests`.
+- **No padding to reach the length** (`PS0001` for one letter repeated, such as
+  `iii` or `xxx`; review only for anything else, because no check can tell other
+  padding from a real word).
+- **No filler abbreviation as the whole name** (`PS0002`), matched after leading
+  underscores and in any case, for every kind `PS0001` covers, types and members
+  included: a method named `Proc` is as empty as a local named `proc`. The list:
+  `tmp`, `temp`, `buf`, `buff`, `ctx`, `cfg`, `conf`, `res`, `val`, `obj`, `str`,
+  `arr`, `idx`, `num`, `ptr`, `ret`, `cnt`, `len`, `lst`, `dict`, `mgr`, `msg`,
+  `req`, `resp`, `prm`, `var`, `tbl`, `cur`, `ele`, `elem`, `fn`, `func`, `proc`,
+  `param`, `dto`, `rv`. Part of a longer name passes: `resultCount` and `tempPath`
+  are fine, `res` is not. From this repository: `using Process proc` became
+  `using Process process` in `bootstrap` and `run-super-linter`. A name that is
+  both short and filler, such as `fn`, gets `PS0002` alone.
+- **Generic words** such as `value`, `item`, `result`, `data` and `output` are not
+  on the list, because they are legitimate too often; whether a name of three
+  characters or more is understandable to a newcomer is review only.
+- **Type parameters** carry the `T` prefix that `CA1715` requires and are named for
+  what they stand for: `TItem`, `TKey`, `TResult` (`PS0001` for the length,
+  `CA1715` for the prefix).
 
-Enforcement is **`PS0001`**, the analyzer in `src/ParagonStats.Analyzers`. It
-fails `dotnet build` like every other rule here, so it bites locally rather than
-after a push, and Sonar sees the same violations via `external_roslyn:*` import.
+A name the code does not choose is exempt by construction in the analyzer, not by
+a list, and each case has a test in `ShortIdentifierAnalyzerTests`:
 
-The rule is written rather than configured because nothing off the shelf can
-express a name length: StyleCop's SA13xx family, Meziantou's rules and
-`dotnet_naming_style` are casing and affixes only, and **SonarCloud has no C#
-rule for it either** — `S117` takes a `format` parameter in other languages but
-does not exist for C#. Don't go looking for a quality-profile setting. It mirrors
-the Python checker the homelab repos enforce
-(`scripts/linting/check_short_identifier_names.py`). Tracking: **#234**.
+- An override, an explicit or implicit interface implementation, and the
+  parameters and type parameters of those take their names from the declaration
+  they fulfil, such as `object.Equals(object? obj)` or
+  `IComparer<T>.Compare(T? x, T? y)`. Where that declaration is in this
+  compilation it is checked there, once.
+- Constructors, operators, conversions, accessors and indexers carry names the
+  language fixes; a positional record's property is checked at its parameter;
+  compiler-generated symbols are never checked.
+- Generated code, such as the `[GeneratedRegex]` and `System.Text.Json` source, is
+  not analysed.
+
+A native method or a serialized member is not exempt: its C# name is still the
+code's choice. `LibraryImport` takes an `EntryPoint` and `System.Text.Json` a
+`[JsonPropertyName]`, so the C# name can be long whatever the outside name is.
+`AppConfig` sets no naming policy, so renaming one of its properties needs a
+`[JsonPropertyName]` holding the old name to keep the file format.
+
+The rules are written rather than configured because nothing off the shelf can
+express a name length or a list of refused names: StyleCop's SA13xx family,
+Meziantou's rules and `dotnet_naming_style` are casing and affixes only, and
+**SonarCloud has no C# rule for it either** — `S117` takes a `format` parameter in
+other languages but does not exist for C#. Don't go looking for a quality-profile
+setting. The allowed names and the filler list are code, not config: changing them
+means a PR against `ShortIdentifierAnalyzer` and its `AnalyzerReleases` files. Sonar
+sees the same findings through its `external_roslyn:*` import. Tracking: **#234**,
+**#354**.
 
 ## AOT safety (Core + Cli)
 
