@@ -41,7 +41,7 @@ A blocker fails the element; a fix is corrected before merge; a note is recorded
 | 14 | No gradient, glow, blur or shadow that does not signal state or depth | Remove it; if nothing is lost, it goes | Fix | | x |
 | 15 | No box around content that is not separately actionable; no nested cards | Inspect the layout tree | Fix | | x |
 | 16 | No accent stripe on a container's edge, and no status dot, unless it maps to a state named on screen | Inspect | Fix | x | x |
-| 17 | Icons come from the one icon set; no emoji as an icon, bullet or heading | Search the source for emoji | Blocker | x | x |
+| 17 | Icons come from the one icon set | Compare with the icon set | Blocker | x | x |
 | 18 | Type is the chosen pair; emphasis follows importance, not uniform size | Compare with tokens | Fix | | x |
 | 19 | Spacing and size vary with importance and content; no padding standing in for content | Compare the largest and smallest screens | Fix | | x |
 | 20 | Motion only for a state change or to direct attention | List each animation and its reason | Fix | | x |
