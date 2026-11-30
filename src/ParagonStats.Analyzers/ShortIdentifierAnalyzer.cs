@@ -8,11 +8,11 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace ParagonStats.Analyzers;
 
 /// <summary>
-/// PS0001 - a declared name shorter than three characters says nothing
-/// about what it holds. PS0002 - a name that is a filler abbreviation as a
-/// whole says nothing either. The rule, the allowed names, the filler list
-/// and why nothing off the shelf can express them are documented once in
-/// docs/style-guides/csharp.md (#234, #354).
+/// PS0001 - a declared name shorter than three characters, or one letter
+/// repeated, says nothing about what it holds. PS0002 - a name that is a
+/// filler abbreviation as a whole says nothing either. The rule, the allowed
+/// names, the filler list and why nothing off the shelf can express them are
+/// documented once in docs/style-guides/csharp.md (#234, #354).
 /// Scope: every name the code declares. A name the code does not choose - an
 /// override, an interface implementation, the parameters and type parameters
 /// of those, operators, accessors, compiler-generated symbols - is exempt by
@@ -45,7 +45,7 @@ public sealed class ShortIdentifierAnalyzer : DiagnosticAnalyzer
     private static readonly DiagnosticDescriptor Rule = new(
         DiagnosticId,
         "Identifier is too short",
-        "'{0}' is shorter than {1} characters - name it for what it holds",
+        "'{0}' {1} - name it for what it holds",
         "Naming",
         DiagnosticSeverity.Warning,
         isEnabledByDefault: true,
@@ -226,7 +226,11 @@ public sealed class ShortIdentifierAnalyzer : DiagnosticAnalyzer
         }
         else if (bare.Length < MinimumLength)
         {
-            report(Diagnostic.Create(Rule, location, name, MinimumLength));
+            report(Diagnostic.Create(Rule, location, name, $"is shorter than {MinimumLength} characters"));
+        }
+        else if (bare.All(letter => char.ToUpperInvariant(letter) == char.ToUpperInvariant(bare[0])))
+        {
+            report(Diagnostic.Create(Rule, location, name, "is one letter repeated"));
         }
     }
 }

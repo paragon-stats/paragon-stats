@@ -100,6 +100,17 @@ public sealed class ShortIdentifierAnalyzerTests
     }
 
     [Theory]
+    [InlineData("class Sample { void Run() { int iii = 1; } }", "iii")]
+    [InlineData("class Xxx { }", "Xxx")]
+    [InlineData("class Sample { private int _zzzz; }", "_zzzz")]
+    public async Task One_letter_repeated_is_reported(string source, string expected)
+    {
+        Diagnostic diagnostic = Assert.Single(await AnalyzerCompilation.AnalyzeAsync(source).ConfigureAwait(true));
+        Assert.Equal(ShortIdentifierAnalyzer.DiagnosticId, diagnostic.Id);
+        Assert.Equal($"'{expected}' is one letter repeated - name it for what it holds", diagnostic.GetMessage(CultureInfo.InvariantCulture));
+    }
+
+    [Theory]
 
     // The discard, and the game's own words, with or without the
     // underscore of the repo's _camelCase field convention.
@@ -115,6 +126,7 @@ public sealed class ShortIdentifierAnalyzerTests
     [InlineData("class Sample { void Run() { try { } catch (System.Exception exception) { } } }")]
     [InlineData("class Sample<TItem> { }")]
     [InlineData("class Sample { void Run() { for (int lineIndex = 0; lineIndex < 1; lineIndex++) { } } }")]
+    [InlineData("class Sample { void Run() { int iiiv = 1; } }")]
 
     // Names the language fixes: constructors, operators, conversions,
     // accessors, indexers, Main, and an anonymous member named by its value.
