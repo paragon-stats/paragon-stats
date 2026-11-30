@@ -72,9 +72,9 @@ public static class CollectionPolicy
     /// </summary>
     private static bool TimestampShapeHolds(ReadOnlySpan<char> line)
     {
-        for (int i = 0; i < TimestampLength && i < line.Length; i++)
+        for (int position = 0; position < TimestampLength && position < line.Length; position++)
         {
-            char expected = i switch
+            char expected = position switch
             {
                 4 or 7 => '-',
                 10 or 19 => ' ',
@@ -82,7 +82,7 @@ public static class CollectionPolicy
                 _ => '\0',
             };
 
-            bool holds = expected == '\0' ? char.IsAsciiDigit(line[i]) : line[i] == expected;
+            bool holds = expected == '\0' ? char.IsAsciiDigit(line[position]) : line[position] == expected;
             if (!holds)
             {
                 return false;

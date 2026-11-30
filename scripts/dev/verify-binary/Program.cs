@@ -210,14 +210,14 @@ static IEnumerable<string> LineDifferences(string recorded, string actual)
 {
     string[] want = recorded.Split('\n');
     string[] got = actual.Split('\n');
-    for (int i = 0; i < Math.Max(want.Length, got.Length); i++)
+    for (int lineIndex = 0; lineIndex < Math.Max(want.Length, got.Length); lineIndex++)
     {
-        string left = i < want.Length ? want[i] : "<missing>";
-        string right = i < got.Length ? got[i] : "<missing>";
+        string left = lineIndex < want.Length ? want[lineIndex] : "<missing>";
+        string right = lineIndex < got.Length ? got[lineIndex] : "<missing>";
         if (!string.Equals(left, right, StringComparison.Ordinal))
         {
-            yield return string.Create(CultureInfo.InvariantCulture, $"    line {i + 1}:  expected: {left}");
-            yield return string.Create(CultureInfo.InvariantCulture, $"    line {i + 1}:  actual:   {right}");
+            yield return string.Create(CultureInfo.InvariantCulture, $"    line {lineIndex + 1}:  expected: {left}");
+            yield return string.Create(CultureInfo.InvariantCulture, $"    line {lineIndex + 1}:  actual:   {right}");
         }
     }
 }

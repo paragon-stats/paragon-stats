@@ -60,10 +60,10 @@ static int? ReadStaged(string[] extensions, List<(string Path, string Text)> fil
     // Raw records alternate ":<old mode> <new mode> <old id> <new id> <status>" and the path.
     // A symlink (120000) holds a target and a submodule (160000) a commit: neither is text.
     string[] records = Encoding.UTF8.GetString(listing).Split('\0', StringSplitOptions.RemoveEmptyEntries);
-    for (int i = 0; i + 1 < records.Length; i += 2)
+    for (int recordIndex = 0; recordIndex + 1 < records.Length; recordIndex += 2)
     {
-        string[] meta = records[i].Split(' ');
-        string path = records[i + 1];
+        string[] meta = records[recordIndex].Split(' ');
+        string path = records[recordIndex + 1];
         if (meta[1] is not ("100644" or "100755") || !extensions.Contains(Path.GetExtension(path), StringComparer.Ordinal))
         {
             continue;

@@ -86,9 +86,9 @@ public sealed class ChatLogTailer : IDisposable
                 any = true;
                 _position += read;
                 int decoded = _decoder.GetChars(_bytes, 0, read, _chars, 0);
-                for (int i = 0; i < decoded; i++)
+                for (int charIndex = 0; charIndex < decoded; charIndex++)
                 {
-                    Accept(_chars[i], lines);
+                    Accept(_chars[charIndex], lines);
                 }
 
                 if (lines.Count >= MaxLinesPerPoll)
@@ -249,9 +249,9 @@ public sealed class ChatLogTailer : IDisposable
     /// <summary>Overwrite before clearing so no line's chars linger in the builder's chunks.</summary>
     private void Erase()
     {
-        for (int i = 0; i < _partial.Length; i++)
+        for (int charIndex = 0; charIndex < _partial.Length; charIndex++)
         {
-            _partial[i] = '\0';
+            _partial[charIndex] = '\0';
         }
 
         _partial.Clear();
