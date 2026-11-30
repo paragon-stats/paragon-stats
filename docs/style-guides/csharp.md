@@ -73,7 +73,8 @@ a list, and each case has a test in `ShortIdentifierAnalyzerTests`:
   property implements an interface's, and a partial member's implementation, whose
   definition fixes its names.
 - Where the fulfilled declaration is in this compilation it is reported there,
-  once; a partial type or member is reported at its first declaration.
+  once; a partial type or member is reported once, at its first source
+  declaration, and not at all when that declaration is in generated code.
 - Generated code, such as the `[GeneratedRegex]` and `System.Text.Json` source, is
   not analysed, so a partial member defined there is not reported either.
 
@@ -81,6 +82,16 @@ Constructors, operators, conversions, accessors and indexers are not reported
 because the code gives them no name of its own; their parameters are checked. A
 positional record's property is checked at its parameter, and compiler-generated
 symbols never reach the analyzer.
+
+Known gaps:
+
+- The receiver parameter of a C# 14 extension block (`extension(string sx)`) is
+  not checked today: the installed Roslyn package does not expose it on the
+  symbol. The repository has no extension blocks.
+- A name whose first declaration is in a generated file is not checked today,
+  even where a hand-written file declares it too (such as a namespace segment
+  shared with a checked-in `.g.cs` file): a symbol is reported at its first
+  source location only.
 
 A native method or a serialized member is not exempt: its C# name is still the
 code's choice. `LibraryImport` takes an `EntryPoint` and `System.Text.Json` a
