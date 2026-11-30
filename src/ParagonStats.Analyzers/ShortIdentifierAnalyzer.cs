@@ -24,13 +24,13 @@ public sealed class ShortIdentifierAnalyzer : DiagnosticAnalyzer
     private const int MinimumLength = 3;
 
     /// <summary>
-    /// The exemptions, and only these: the discard, the two domain
+    /// The exemptions, and only these: the discard and the two domain
     /// abbreviations the game itself uses (and which already appear as
-    /// xpRate/infRate), and the classic loop counters. `ex` is deliberately
-    /// absent - a caught exception is named `exception`.
+    /// xpRate/infRate). A loop counter is named for what it counts (#354).
+    /// `ex` is deliberately absent - a caught exception is named `exception`.
     /// </summary>
     private static readonly ImmutableHashSet<string> Allowed =
-        ImmutableHashSet.Create(StringComparer.Ordinal, "_", "xp", "inf", "i", "j", "k");
+        ImmutableHashSet.Create(StringComparer.Ordinal, "_", "xp", "inf");
 
     private static readonly DiagnosticDescriptor Rule = new(
         DiagnosticId,
@@ -39,7 +39,7 @@ public sealed class ShortIdentifierAnalyzer : DiagnosticAnalyzer
         "Naming",
         DiagnosticSeverity.Warning,
         isEnabledByDefault: true,
-        description: "Short identifiers force the reader to reconstruct meaning from context. Allowed: _, xp, inf, i, j, k.");
+        description: "Short identifiers force the reader to reconstruct meaning from context. Allowed: _, xp, inf.");
 
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; } = [Rule];
 

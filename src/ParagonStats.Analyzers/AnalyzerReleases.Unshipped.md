@@ -5,4 +5,4 @@
 
 Rule ID | Category | Severity | Notes
 --------|----------|----------|--------------------
-PS0001  | Naming   | Warning  | ShortIdentifierAnalyzer - identifiers are at least three characters (#234)
+PS0001  | Naming   | Warning  | ShortIdentifierAnalyzer - identifiers are at least three characters (#234, #354)

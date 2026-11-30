@@ -22,6 +22,12 @@ public sealed class ShortIdentifierAnalyzerTests
     [InlineData("class C { bool M(string text) => int.TryParse(text, out var vv); }", "vv")]
     [InlineData("class C { void M(object value) { if (value is string st) { } } }", "st")]
 
+    // The loop counters are no longer exempt.
+    [InlineData("class C { void M() { for (int i = 0; i < 1; i++) { } } }", "i")]
+    [InlineData("class C { void M() { for (int j = 0; j < 1; j++) { } } }", "j")]
+    [InlineData("class C { void M() { for (int k = 0; k < 1; k++) { } } }", "k")]
+    [InlineData("class C { private int _i; }", "_i")]
+
     // Parameters, including lambdas.
     [InlineData("class C { void M(int ab) { } }", "ab")]
     [InlineData("using System; class C { void M() { Func<int, int> mapper = a => a; } }", "a")]
@@ -39,9 +45,6 @@ public sealed class ShortIdentifierAnalyzerTests
     [Theory]
 
     // The allowlist, and only the allowlist.
-    [InlineData("class C { void M() { for (int i = 0; i < 1; i++) { } } }")]
-    [InlineData("class C { void M() { for (int j = 0; j < 1; j++) { } } }")]
-    [InlineData("class C { void M() { for (int k = 0; k < 1; k++) { } } }")]
     [InlineData("class C { void M() { long xp = 1; long inf = 2; } }")]
     [InlineData("class C { void M() { var (_, second) = (1, 2); } }")]
     [InlineData("class C { private int _; }")]
@@ -50,7 +53,6 @@ public sealed class ShortIdentifierAnalyzerTests
     // own _camelCase field convention can carry the game's abbreviations.
     [InlineData("class C { private long _xp; }")]
     [InlineData("class C { private long _inf; }")]
-    [InlineData("class C { private int _i; }")]
 
     // Names long enough to say something.
     [InlineData("class C { void M(int count) { } }")]
