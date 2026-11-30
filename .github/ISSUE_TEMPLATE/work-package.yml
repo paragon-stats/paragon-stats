@@ -71,7 +71,7 @@ body:
       label: Preventive measures
       description: Incident-rca only.
       placeholder: |
-        - [ ] ...
+        - ...
   - type: textarea
     id: deliverables
     attributes:
@@ -83,22 +83,12 @@ body:
     id: criteria
     attributes:
       label: Acceptance criteria
-      description: Observable pass/fail outcomes (checkboxes).
+      description: Observable pass/fail outcomes, as a plain list.
       value: |
-        - [ ] Behaves as documented for the target use case
-        - [ ] Build is green with warnings-as-errors; `dotnet format` clean
-        - [ ] No regressions in the listed affected paths
-        - [ ] Documentation/examples updated where behavior changed
-    validations:
-      required: true
-  - type: textarea
-    id: tdd_requirements
-    attributes:
-      label: TDD Requirements
-      value: |
-        - [ ] Write failing test first (Red)
-        - [ ] Implement minimal code to pass (Green)
-        - [ ] Refactor for quality/maintainability (Refactor)
+        - Behaves as documented for the target use case
+        - Build is green with warnings-as-errors; `dotnet format` clean
+        - No regressions in the listed affected paths
+        - Documentation/examples updated where behavior changed
     validations:
       required: true
   - type: input
