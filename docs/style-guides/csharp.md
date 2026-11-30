@@ -26,22 +26,23 @@ are in `src/ParagonStats.Analyzers`, load into every other project and every fil
 script, and fail `dotnet build` like every other rule here.
 
 - **Every declared name is at least three characters** (`PS0001`), measured after
-  leading underscores: `_id` violates, `_` does not. Declared names are locals,
-  parameters (lambdas included), `foreach` and `for` variables, `catch`
-  declarations, `out var` and pattern designations, type parameters, tuple element
-  names (in a tuple type and in a tuple expression), query range variables (`from`,
-  `let`, `join`, `into`), local functions, anonymous object members, labels, `using`
-  aliases, and the names of types, methods, properties, events, fields (consts and
-  event fields included), enum members, delegates and namespace segments.
-- **Allowed short names, and only these** (`PS0001`): the discard `_`, and the
-  game's own words `xp` and `inf`, in any case and with or without a leading
-  underscore, so `_xp` and `Xp` pass. They already appear as `xpRate` and `infRate`.
-  `ex` is not on the list, so a caught exception is named `exception`.
+  leading underscores: `_id` violates, `_` does not, and `__` is not the discard.
+  Declared names are locals, parameters (of methods, constructors, indexers,
+  operators, delegates, lambdas, anonymous methods and local functions), `foreach`
+  and `for` variables, `catch` declarations, `out var` and pattern designations,
+  type parameters, tuple element names (in a tuple type and in a tuple
+  expression), query range variables (`from`, `let`, `join`, `into`), local
+  functions, anonymous object members, labels, `using` and `extern alias` names,
+  and the names of types, methods, properties, events, fields (consts and event
+  fields included), enum members, delegates and namespace segments.
+- **Allowed short names, and only these** (`PS0001`): the discard, exactly `_`,
+  and the game's own words `xp` and `inf`, in any case and with or without a
+  leading underscore, so `_xp` and `Xp` pass. They already appear as `xpRate` and
+  `infRate`. `ex` is not on the list, so a caught exception is named `exception`.
 - **A loop counter is named for what it counts** (`PS0001`): `i`, `j` and `k` are
-  not allowed. From this repository: `for (int i ...)` became `charIndex` in
-  `ChatLogTailer`, `position` in `CollectionPolicy.TimestampShapeHolds`,
-  `recordIndex` in `check-encoding`, `lineIndex` in `verify-binary`, and `depth`
-  and `fileNumber` in `WatcherSafetyTests`.
+  not allowed. A loop over a buffer's characters counts `charIndex`
+  (`ChatLogTailer`); one that steps through git's raw records two at a time counts
+  `recordIndex` (`check-encoding`).
 - **No padding to reach the length** (`PS0001` for one letter repeated, such as
   `iii` or `xxx`; review only for anything else, because no check can tell other
   padding from a real word).
@@ -52,9 +53,9 @@ script, and fail `dotnet build` like every other rule here.
   `arr`, `idx`, `num`, `ptr`, `ret`, `cnt`, `len`, `lst`, `dict`, `mgr`, `msg`,
   `req`, `resp`, `prm`, `var`, `tbl`, `cur`, `ele`, `elem`, `fn`, `func`, `proc`,
   `param`, `dto`, `rv`. Part of a longer name passes: `resultCount` and `tempPath`
-  are fine, `res` is not. From this repository: `using Process proc` became
-  `using Process process` in `bootstrap` and `run-super-linter`. A name that is
-  both short and filler, such as `fn`, gets `PS0002` alone.
+  are fine, `res` is not. A started process is `process`, as in
+  `using Process process` (`bootstrap`). A name that is both short and filler,
+  such as `fn`, gets `PS0002` alone.
 - **Generic words** such as `value`, `item`, `result`, `data` and `output` are not
   on the list, because they are legitimate too often; whether a name of three
   characters or more is understandable to a newcomer is review only.
@@ -66,15 +67,20 @@ A name the code does not choose is exempt by construction in the analyzer, not b
 a list, and each case has a test in `ShortIdentifierAnalyzerTests`:
 
 - An override, an explicit or implicit interface implementation, and the
-  parameters and type parameters of those take their names from the declaration
-  they fulfil, such as `object.Equals(object? obj)` or
-  `IComparer<T>.Compare(T? x, T? y)`. Where that declaration is in this
-  compilation it is checked there, once.
-- Constructors, operators, conversions, accessors and indexers carry names the
-  language fixes; a positional record's property is checked at its parameter;
-  compiler-generated symbols are never checked.
+  parameters, type parameters and signature tuple element names of those take
+  their names from the declaration they fulfil, such as `object.Equals(object? obj)`
+  or `IComparer<T>.Compare(T? x, T? y)`. So do a positional record parameter whose
+  property implements an interface's, and a partial member's implementation, whose
+  definition fixes its names.
+- Where the fulfilled declaration is in this compilation it is reported there,
+  once; a partial type or member is reported at its first declaration.
 - Generated code, such as the `[GeneratedRegex]` and `System.Text.Json` source, is
-  not analysed.
+  not analysed, so a partial member defined there is not reported either.
+
+Constructors, operators, conversions, accessors and indexers are not reported
+because the code gives them no name of its own; their parameters are checked. A
+positional record's property is checked at its parameter, and compiler-generated
+symbols never reach the analyzer.
 
 A native method or a serialized member is not exempt: its C# name is still the
 code's choice. `LibraryImport` takes an `EntryPoint` and `System.Text.Json` a
