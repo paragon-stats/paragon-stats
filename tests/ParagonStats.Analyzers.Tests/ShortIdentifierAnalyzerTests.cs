@@ -184,6 +184,9 @@ public sealed class ShortIdentifierAnalyzerTests
 
         ArgumentNullException thrown = Assert.Throws<ArgumentNullException>(() => analyzer.Initialize(null!));
         Assert.Equal("context", thrown.ParamName);
-        Assert.Equal(ShortIdentifierAnalyzer.DiagnosticId, Assert.Single(analyzer.SupportedDiagnostics).Id);
+        Assert.Equal(
+            [ShortIdentifierAnalyzer.DiagnosticId, ShortIdentifierAnalyzer.FillerDiagnosticId],
+            analyzer.SupportedDiagnostics.Select(descriptor => descriptor.Id),
+            StringComparer.Ordinal);
     }
 }

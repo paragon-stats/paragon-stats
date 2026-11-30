@@ -9,9 +9,10 @@ namespace ParagonStats.Analyzers;
 
 /// <summary>
 /// PS0001 - a declared name shorter than three characters says nothing
-/// about what it holds. The rule, the allowed names and why nothing off the
-/// shelf can express them are documented once in docs/style-guides/csharp.md
-/// (#234, #354).
+/// about what it holds. PS0002 - a name that is a filler abbreviation as a
+/// whole says nothing either. The rule, the allowed names, the filler list
+/// and why nothing off the shelf can express them are documented once in
+/// docs/style-guides/csharp.md (#234, #354).
 /// Scope: every name the code declares. A name the code does not choose - an
 /// override, an interface implementation, the parameters and type parameters
 /// of those, operators, accessors, compiler-generated symbols - is exempt by
@@ -21,6 +22,8 @@ namespace ParagonStats.Analyzers;
 public sealed class ShortIdentifierAnalyzer : DiagnosticAnalyzer
 {
     public const string DiagnosticId = "PS0001";
+
+    public const string FillerDiagnosticId = "PS0002";
 
     /// <summary>Measured after leading underscores are stripped, so `_id` violates and `_` does not.</summary>
     private const int MinimumLength = 3;
@@ -34,6 +37,11 @@ public sealed class ShortIdentifierAnalyzer : DiagnosticAnalyzer
     private static readonly ImmutableHashSet<string> Allowed =
         ImmutableHashSet.Create(StringComparer.OrdinalIgnoreCase, "xp", "inf");
 
+    /// <summary>Abbreviations that name nothing when they are the whole name.</summary>
+    private static readonly ImmutableHashSet<string> Filler = ImmutableHashSet.Create(
+        StringComparer.OrdinalIgnoreCase,
+        ["tmp", "temp", "buf", "buff", "ctx", "cfg", "conf", "res", "val", "obj", "str", "arr", "idx", "num", "ptr", "ret", "cnt", "len", "lst", "dict", "mgr", "msg", "req", "resp", "prm", "var", "tbl", "cur", "ele", "elem", "fn", "func", "proc", "param", "dto", "rv"]);
+
     private static readonly DiagnosticDescriptor Rule = new(
         DiagnosticId,
         "Identifier is too short",
@@ -43,7 +51,16 @@ public sealed class ShortIdentifierAnalyzer : DiagnosticAnalyzer
         isEnabledByDefault: true,
         description: "Short identifiers force the reader to reconstruct meaning from context. Allowed: _, xp, inf.");
 
-    public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; } = [Rule];
+    private static readonly DiagnosticDescriptor FillerRule = new(
+        FillerDiagnosticId,
+        "Identifier names nothing",
+        "'{0}' names nothing - name it for what it holds",
+        "Naming",
+        DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        description: "A filler abbreviation such as tmp, ctx or proc tells the reader nothing about what the name holds.");
+
+    public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; } = [Rule, FillerRule];
 
     public override void Initialize(AnalysisContext context)
     {
@@ -198,11 +215,18 @@ public sealed class ShortIdentifierAnalyzer : DiagnosticAnalyzer
         // test, or `_xp` would fail a rule that clears `xp` - and
         // `_camelCase` is this repo's field convention.
         string bare = name.TrimStart('_');
-        if (bare.Length == 0 || bare.Length >= MinimumLength || Allowed.Contains(bare))
+        if (bare.Length == 0 || Allowed.Contains(bare))
         {
             return;
         }
 
-        report(Diagnostic.Create(Rule, location, name, MinimumLength));
+        if (Filler.Contains(bare))
+        {
+            report(Diagnostic.Create(FillerRule, location, name));
+        }
+        else if (bare.Length < MinimumLength)
+        {
+            report(Diagnostic.Create(Rule, location, name, MinimumLength));
+        }
     }
 }
