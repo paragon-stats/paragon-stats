@@ -5,10 +5,11 @@
 //
 // Reads the PR's own commit list from the GitHub API — never the local checkout,
 // which may be on a different branch than the PR being summarized. Parses the
-// conventional commits, groups them by category, and for each linked issue
-// (Closes/Refs #N) pulls the issue's Objective and Acceptance Criteria.
-// Multi-issue PRs get per-issue blocks; the result is written between the
-// <!-- auto-summary:start/end --> markers in the PR body via `gh`.
+// conventional commits, groups them by type, and for each linked issue
+// (Closes/Refs #N) pulls the first paragraph of the issue's Objective.
+// Multi-issue PRs get per-issue blocks ("**Issue #N — Title:**"), the shape
+// homecoming-build-companion's tools/pr-summary.cs writes; the result is written
+// between the <!-- auto-summary:start/end --> markers in the PR body via `gh`.
 // It is not part of ParagonStats.slnx, so the solution's build and format never see it.
 
 using System.Diagnostics;
@@ -17,11 +18,10 @@ using System.Text;
 using System.Text.RegularExpressions;
 
 using Commit = (string Sha, string Type, string? Scope, string Summary, System.Collections.Generic.IReadOnlyList<int> Issues);
-using IssueInfo = (int Number, string Title, string Objective, string Acceptance);
+using IssueInfo = (int Number, string Title, string Objective);
 
 const string Start = "<!-- auto-summary:start -->";
 const string End = "<!-- auto-summary:end -->";
-const string AcceptanceHeading = "#### ✅ Acceptance Criteria";
 
 if (args.Contains("--selftest", StringComparer.Ordinal))
 {
@@ -198,7 +198,7 @@ static IssueInfo FetchIssue(string repo, int number)
 {
     string title = Run("gh", "api", string.Create(CultureInfo.InvariantCulture, $"repos/{repo}/issues/{number}"), "--jq", ".title").Trim();
     string body = Run("gh", "api", string.Create(CultureInfo.InvariantCulture, $"repos/{repo}/issues/{number}"), "--jq", ".body");
-    return (number, title, Section(body, "Objective"), Section(body, "Acceptance criteria"));
+    return (number, title, Section(body, "Objective"));
 }
 
 // Pull a GitHub issue-form section: a heading (## or ###) whose text matches
@@ -230,33 +230,24 @@ static string MultiIssueSummary(List<Commit> commits, Dictionary<int, IssueInfo>
     List<Commit> orphans = [.. commits.Where(commit => commit.Issues.Count == 0)];
     if (orphans.Count > 0)
     {
-        blocks.Add("### Other changes\n\n" + GroupCommits(orphans).TrimEnd());
+        blocks.Add("**Other changes:**\n\n" + GroupCommits(orphans).TrimEnd());
     }
 
-    return string.Join("\n\n---\n\n", blocks);
+    return string.Join("\n\n", blocks);
 }
 
 static string IssueBlock(List<Commit> commits, IssueInfo issue)
 {
     List<Commit> owned = [.. commits.Where(commit => commit.Issues.Contains(issue.Number))];
     StringBuilder block = new();
-    block.AppendLine(CultureInfo.InvariantCulture, $"### Issue #{issue.Number} — {issue.Title}");
+    block.AppendLine(CultureInfo.InvariantCulture, $"**Issue #{issue.Number} — {issue.Title}:**");
     if (issue.Objective.Length > 0)
     {
-        block.AppendLine().AppendLine(issue.Objective);
+        block.AppendLine(FirstParagraph(issue.Objective));
     }
 
-    string grouped = GroupCommits(owned);
-    if (grouped.Length > 0)
-    {
-        block.AppendLine().Append(grouped);
-    }
-
-    if (issue.Acceptance.Length > 0)
-    {
-        block.AppendLine().AppendLine(AcceptanceHeading).AppendLine().AppendLine(issue.Acceptance);
-    }
-
+    // An issue is listed only because a commit references it, so its group is never empty.
+    block.AppendLine().Append(GroupCommits(owned));
     return block.ToString().TrimEnd();
 }
 
@@ -265,29 +256,30 @@ static string SingleIssueSummary(List<Commit> commits, IssueInfo? single)
     StringBuilder summary = new();
     if (single is { Objective.Length: > 0 })
     {
-        summary.AppendLine(single.Value.Objective).AppendLine();
+        summary.AppendLine(FirstParagraph(single.Value.Objective)).AppendLine();
     }
 
     summary.Append(GroupCommits(commits).TrimEnd());
-    if (single is { Acceptance.Length: > 0 })
-    {
-        summary.AppendLine().AppendLine().AppendLine(AcceptanceHeading).AppendLine().Append(single.Value.Acceptance);
-    }
-
     return summary.ToString();
 }
 
+static string FirstParagraph(string text) => text.Split("\n\n", 2)[0].Trim();
+
 static string GroupCommits(List<Commit> commits)
 {
+    // The headings of the owner's GitLab tool; every other type is Miscellaneous,
+    // so no commit is ever left out of the summary.
     (string Type, string Heading)[] order =
     [
-        ("feat", "🚀 Features"), ("fix", "🐛 Bug Fixes"), ("perf", "⚡ Performance"),
-        ("security", "🔐 Security"), ("refactor", "🚜 Refactor"), ("docs", "📖 Documentation"),
-        ("test", "🧪 Testing"), ("ci", "🔧 CI/CD"), ("build", "📦 Build"), ("chore", "🧹 Chores"),
+        ("feat", "🚀 Features"), ("fix", "🐛 Bug Fixes"), ("security", "🔒 Security"), ("perf", "⚡ Performance"),
+        ("refactor", "🚜 Refactor"), ("docs", "📖 Documentation"), ("test", "🧪 Testing"),
     ];
+    const string Miscellaneous = "⚙️ Miscellaneous";
     StringBuilder grouped = new();
     foreach ((string heading, List<Commit> group) in order
-        .Select(entry => (entry.Heading, Group: commits.Where(commit => string.Equals(commit.Type, entry.Type, StringComparison.Ordinal)).ToList()))
+        .Select(entry => entry.Heading)
+        .Append(Miscellaneous)
+        .Select(heading => (heading, Group: commits.Where(commit => string.Equals(HeadingOf(order, commit, Miscellaneous), heading, StringComparison.Ordinal)).ToList()))
         .Where(entry => entry.Group.Count > 0))
     {
         grouped.AppendLine(CultureInfo.InvariantCulture, $"#### {heading}");
@@ -302,6 +294,9 @@ static string GroupCommits(List<Commit> commits)
 
     return grouped.ToString();
 }
+
+static string HeadingOf((string Type, string Heading)[] order, Commit commit, string fallback) =>
+    order.FirstOrDefault(entry => string.Equals(entry.Type, commit.Type, StringComparison.Ordinal)).Heading ?? fallback;
 
 static string ReplaceMarkers(string body, string summary)
 {
@@ -340,6 +335,22 @@ static string RunShown(string file, string shown, params string[] arguments)
 static string Failure(string file, string shown, int exitCode, string stderr) =>
     string.Create(CultureInfo.InvariantCulture, $"{file} {shown} exited {exitCode}: {stderr}");
 
+// One commit of every type, listed in reverse, comes out under each heading in the fixed order.
+static bool HeadingsInOrder()
+{
+    List<Commit> everyType =
+    [
+        ParseCommit("ttt0001", "test: cover it", string.Empty), ParseCommit("ddd0001", "docs: say it", string.Empty),
+        ParseCommit("rrr0001", "refactor: name it", string.Empty), ParseCommit("ppp0001", "perf: speed it", string.Empty),
+        ParseCommit("sss0001", "security: guard it", string.Empty), ParseCommit("fff0001", "fix: mend it", string.Empty),
+        ParseCommit("nnn0001", "feat: add it", string.Empty), ParseCommit("ccc0001", "ci: run it", string.Empty),
+    ];
+    string[] headings = ["🚀 Features", "🐛 Bug Fixes", "🔒 Security", "⚡ Performance", "🚜 Refactor", "📖 Documentation", "🧪 Testing", "⚙️ Miscellaneous"];
+    string ordered = BuildSummary(everyType, []);
+    int[] positions = [.. headings.Select(heading => ordered.IndexOf("#### " + heading, StringComparison.Ordinal))];
+    return positions.All(position => position >= 0) && positions.SequenceEqual(positions.Order());
+}
+
 static int SelfTest()
 {
     List<Commit> commits =
@@ -350,17 +361,21 @@ static int SelfTest()
     ];
     Dictionary<int, IssueInfo> issues = new()
     {
-        [21] = (21, "Damage parsing", "Parse combat damage lines.", "- [ ] damage totals correct"),
-        [22] = (22, "CLI robustness", "Handle malformed input.", "- [ ] empty file exits 0"),
+        [21] = (21, "Damage parsing", "Parse combat damage lines.\n\nA second paragraph."),
+        [22] = (22, "CLI robustness", "Handle malformed input."),
     };
-    string written = BuildSummary(commits, issues);
-    string[] expected =
-    [
-        "### Issue #21 — Damage parsing", "Parse combat damage lines.", "🚀 Features",
-        "**core:** parse damage events (aaa1111)", "✅ Acceptance Criteria", "- [ ] damage totals correct",
-        "### Issue #22 — CLI robustness", "### Other changes", "🧹 Chores", "---",
-    ];
-    List<string> missing = [.. expected.Where(line => !written.Contains(line, StringComparison.Ordinal))];
+    string written = BuildSummary(commits, issues).ReplaceLineEndings("\n");
+    const string expected =
+        "**Issue #21 — Damage parsing:**\nParse combat damage lines.\n\n#### 🚀 Features\n- **core:** parse damage events (aaa1111)\n\n"
+        + "**Issue #22 — CLI robustness:**\nHandle malformed input.\n\n#### 🐛 Bug Fixes\n- **cli:** handle empty log (bbb2222)\n\n"
+        + "**Other changes:**\n\n#### ⚙️ Miscellaneous\n- tidy (ccc3333)";
+    List<string> missing = string.Equals(written, expected, StringComparison.Ordinal) ? [] : ["summary-shape"];
+
+    if (!HeadingsInOrder())
+    {
+        missing.Add("heading-order");
+    }
+
     string roundtrip = ReplaceMarkers($"x\n{Start}\nOLD\n{End}\ny", "NEW");
     if (!roundtrip.Contains("NEW", StringComparison.Ordinal) || roundtrip.Contains("OLD", StringComparison.Ordinal))
     {
