@@ -34,7 +34,7 @@ public sealed class WatcherSafetyTests : IDisposable
 
         // Every subsequent poll faults on that tailer; the watch survives, and
         // after the retry budget the file is dropped and surfaced.
-        for (int poll = 0; poll < 6; poll++)
+        for (int attempt = 0; attempt < 6; attempt++)
         {
             Assert.Empty(watcher.Poll());
         }
@@ -57,7 +57,7 @@ public sealed class WatcherSafetyTests : IDisposable
         File.WriteAllText(path, "2026-09-01 13:00:00 You gain 20 experience.\n2026-09-01 13:00:01 You gain 30 experience.\n");
 
         List<string> seen = [];
-        for (int poll = 0; poll < 4; poll++)
+        for (int attempt = 0; attempt < 4; attempt++)
         {
             foreach (WatchBatch batch in watcher.Poll())
             {

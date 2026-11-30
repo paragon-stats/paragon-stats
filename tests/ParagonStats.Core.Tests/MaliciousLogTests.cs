@@ -71,7 +71,7 @@ public sealed class MaliciousLogTests : IDisposable
         string path = Path.Join(_root, "chatlog 2026-09-01.txt");
         StringBuilder content = new();
         content.AppendLine("2026-09-01 12:00:00 Welcome to City of Heroes, Nova!");
-        for (int lineNumber = 0; lineNumber < 60_000; lineNumber++)
+        for (int linesWritten = 0; linesWritten < 60_000; linesWritten++)
         {
             content.AppendLine("2026-09-01 12:00:01 You gain 1 experience.");
         }
