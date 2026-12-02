@@ -29,7 +29,7 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73  # v6.1.0
         with:
           global-json-file: global.json
-      - uses: github/codeql-action/init@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea  # v4.39.4
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934  # v4.39.5
         with:
           languages: csharp
           queries: security-and-quality
@@ -44,7 +44,7 @@ jobs:
       # category would start a new configuration, code scanning could not compare the pull
       # request with main, and the existing alerts would never close. The job name `analyze`
       # and this file's path are part of that id.
-      - uses: github/codeql-action/analyze@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea  # v4.39.4
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934  # v4.39.5
         with:
           upload: never
           output: ${{ runner.temp }}/codeql-sarif
@@ -56,6 +56,6 @@ jobs:
         run: |
           git ls-files -z --full-name > "$TRACKED_LIST"
           dotnet run scripts/ci/filter-sarif/Program.cs -- "$SARIF_DIR" "$TRACKED_LIST"
-      - uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea  # v4.39.4
+      - uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934  # v4.39.5
         with:
           sarif_file: ${{ runner.temp }}/codeql-sarif
