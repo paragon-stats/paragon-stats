@@ -27,7 +27,7 @@ jobs:
     steps:
       # No checkout: the action reads the pull request and the issues through the API.
       - id: tick
-        uses: paragon-stats/github-actions/tick-criteria@1c1021b77edf8f2543174f2eb26432ab422a8845  # v2.3.0
+        uses: paragon-stats/github-actions/tick-criteria@feb2463c978ad875add1689d056c3bc976ca816d  # v2.3.2
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
       # The action triggers no workflow, so the merged pull request's body still
