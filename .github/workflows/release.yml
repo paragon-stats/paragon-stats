@@ -44,7 +44,7 @@ jobs:
       # immutable: the publish job below creates the Release itself - draft,
       # binary attached, then published - so it is born complete.
       - id: release
-        uses: paragon-stats/github-actions/release@8e164c6001e7a28bf2b06e6c528f97cda9af37cb  # v2.2.1
+        uses: paragon-stats/github-actions/release@feb2463c978ad875add1689d056c3bc976ca816d  # v2.3.2
         with:
           gpg-private-key: ${{ secrets.GPG_PRIVATE_KEY }}
           vcs-release: 'false'
