@@ -2,10 +2,8 @@
 # shellcheck source=/dev/null  # husky.sh is generated in .husky/_/ at install time
 . "$(dirname "$0")/_/husky.sh"
 
-# Vendored from paragon-stats/github-actions@8e164c6 (v2.2.1); the commitlint CI
+# Vendored from paragon-stats/github-actions@7397242 (v2.4.0); the commitlint CI
 # job runs the same script, and its drift step keeps this copy byte-identical to
 # the tagged upstream. Invoked via `bash` because a core.filemode=false (Windows)
-# clone records the file 100644, which would exit 126 if run by path. `set -f` so
-# the script's own path handling never expands *, ?, or [ ] against the tree.
-set -f
+# clone records the file 100644, which would exit 126 if run by path.
 MESSAGE_FILE="$1" CHANGED_PATHS="$(git diff --cached --name-only)" bash scripts/git/check-commit-message.sh
