@@ -28,6 +28,13 @@ jobs:
         shell: bash
         run: |
           base="https://raw.githubusercontent.com/paragon-stats/github-actions/73972424c7e5a80b9b842f03976232d60ac1d1b1"
+          # release-policy reads commit-types.txt from its own commit, and
+          # Dependabot moves its uses: pin but never this URL.
+          pin="${base##*/}"
+          if ! grep -qF "paragon-stats/github-actions/release-policy@$pin " .github/workflows/commitlint.yml; then
+            echo "::error::release-policy is not pinned at $pin, the commit scripts/git/ is compared with. Re-vendor scripts/git/ from the new release-policy commit and set this SHA to it."
+            exit 1
+          fi
           curl -fsSL --proto '=https' "$base/check-commit-message/check-commit-message.sh" -o "$RUNNER_TEMP/upstream.sh"
           curl -fsSL --proto '=https' "$base/commit-types.txt" -o "$RUNNER_TEMP/upstream-types.txt"
           drift=0

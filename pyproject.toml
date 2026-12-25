@@ -5,8 +5,9 @@
 # tag at build time (Directory.Build.props).
 #
 # The mapping below restates the vendored fact-set (scripts/git/commit-types.txt,
-# byte-identical to paragon-stats/github-actions); the commitlint job diffs the
-# two and fails on drift, so this file can never quietly disagree with it.
+# byte-identical to paragon-stats/github-actions); the commitlint job checks it
+# with the shared release-policy action and fails on drift, so this file can
+# never quietly disagree with it.
 [tool.semantic_release]
 # v0.0.0 is the seed tag: 0.x until the deliberate 1.0 (#168, docs/ROADMAP.md).
 allow_zero_version = true
