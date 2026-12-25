@@ -264,7 +264,8 @@ public sealed class ShortIdentifierAnalyzerTests
     // A positional record declares a parameter and a property from one name.
     [InlineData("record Point(int Ab);", "Ab")]
 
-    // A partial type or member is reported at its first declaration only.
+    // A partial type is reported at its first declaration, a partial member at
+    // its defining declaration.
     [InlineData("partial class Ab { } partial class Ab { }", "Ab")]
     [InlineData("partial class Sample { partial void Ab(); partial void Ab() { } }", "Ab")]
     [InlineData("partial class Sample { partial void Run(int ab); partial void Run(int ab) { } }", "ab")]
@@ -273,6 +274,18 @@ public sealed class ShortIdentifierAnalyzerTests
     {
         Diagnostic diagnostic = Assert.Single(await AnalyzerCompilation.AnalyzeAsync(source).ConfigureAwait(true));
         Assert.Equal(source.IndexOf(name, StringComparison.Ordinal), diagnostic.Location.SourceSpan.Start);
+    }
+
+    [Theory]
+
+    // The implementation comes first in source order; the definition still fixes the name.
+    [InlineData("partial class Sample { partial void Ab() { } partial void Ab(); }", "Ab")]
+    [InlineData("partial class Sample { partial void Run(int ab) { } partial void Run(int ab); }", "ab")]
+    [InlineData("partial class Sample { partial int Ab => 1; partial int Ab { get; } }", "Ab")]
+    public async Task A_partial_member_is_reported_at_its_definition_when_the_implementation_comes_first(string source, string name)
+    {
+        Diagnostic diagnostic = Assert.Single(await AnalyzerCompilation.AnalyzeAsync(source).ConfigureAwait(true));
+        Assert.Equal(source.LastIndexOf(name, StringComparison.Ordinal), diagnostic.Location.SourceSpan.Start);
     }
 
     [Theory]
