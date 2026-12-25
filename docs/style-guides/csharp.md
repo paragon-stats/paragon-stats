@@ -73,8 +73,9 @@ a list, and each case has a test in `ShortIdentifierAnalyzerTests`:
   property implements an interface's, and a partial member's implementation, whose
   definition fixes its names.
 - Where the fulfilled declaration is in this compilation it is reported there,
-  once; a partial type or member is reported once, at its first source
-  declaration, and not at all when that declaration is in generated code.
+  once. A partial type is reported at its first source declaration, and a
+  partial member at its defining declaration; neither is reported when that
+  declaration is in generated code.
 - Generated code, such as the `[GeneratedRegex]` and `System.Text.Json` source, is
   not analysed, so a partial member defined there is not reported either.
 
