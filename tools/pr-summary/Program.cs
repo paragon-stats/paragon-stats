@@ -263,7 +263,8 @@ static string SingleIssueSummary(List<Commit> commits, IssueInfo? single)
     return summary.ToString();
 }
 
-static string FirstParagraph(string text) => text.Split("\n\n", 2)[0].Trim();
+// An issue body saved from the web editor can carry CRLF line endings.
+static string FirstParagraph(string text) => text.ReplaceLineEndings("\n").Split("\n\n", 2)[0].Trim();
 
 static string GroupCommits(List<Commit> commits)
 {
@@ -375,6 +376,8 @@ static int SelfTest()
     {
         missing.Add("heading-order");
     }
+
+    missing.AddRange(FirstParagraph("First line.\r\n\r\nSecond paragraph.") is "First line." ? [] : ["first-paragraph-crlf"]);
 
     string roundtrip = ReplaceMarkers($"x\n{Start}\nOLD\n{End}\ny", "NEW");
     if (!roundtrip.Contains("NEW", StringComparison.Ordinal) || roundtrip.Contains("OLD", StringComparison.Ordinal))
