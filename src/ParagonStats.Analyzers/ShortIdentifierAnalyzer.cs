@@ -202,14 +202,15 @@ public sealed class ShortIdentifierAnalyzer : DiagnosticAnalyzer
             return;
         }
 
-        foreach (SyntaxToken identifier in DeclaredIdentifiers(node))
+        foreach (Diagnostic diagnostic in DeclaredIdentifiers(node).Select(Diagnose).OfType<Diagnostic>())
         {
-            if (Verdict(identifier.ValueText) is { } reason)
-            {
-                context.ReportDiagnostic(Create(reason, identifier.GetLocation(), identifier.ValueText));
-            }
+            context.ReportDiagnostic(diagnostic);
         }
     }
+
+    /// <summary>The diagnostic for a declared identifier, or null when its name breaks no rule.</summary>
+    private static Diagnostic? Diagnose(SyntaxToken identifier) =>
+        Verdict(identifier.ValueText) is { } reason ? Create(reason, identifier.GetLocation(), identifier.ValueText) : null;
 
     /// <summary>The member whose signature holds the node, or null when the node is inside a body.</summary>
     private static MemberDeclarationSyntax? SignatureOwner(SyntaxNode node)
