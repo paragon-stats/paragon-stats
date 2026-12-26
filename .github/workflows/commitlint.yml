@@ -21,55 +21,37 @@ jobs:
           persist-credentials: false
           fetch-depth: 0  # need the full PR commit range
       # The validator is the shared bash script from paragon-stats/github-actions,
-      # vendored at v2.2.1 so the local Husky.Net commit-msg hook runs the very
+      # vendored at v2.4.0 so the local Husky.Net commit-msg hook runs the very
       # same file. This step pins that equivalence: the vendored copy must stay
       # byte-identical to the tagged upstream, or the build fails.
-      - name: Verify vendored check-commit-message matches upstream v2.2.1
+      - name: Verify vendored check-commit-message matches upstream v2.4.0
         shell: bash
         run: |
-          base="https://raw.githubusercontent.com/paragon-stats/github-actions/8e164c6001e7a28bf2b06e6c528f97cda9af37cb"
+          base="https://raw.githubusercontent.com/paragon-stats/github-actions/73972424c7e5a80b9b842f03976232d60ac1d1b1"
+          # release-policy reads commit-types.txt from its own commit, and
+          # Dependabot moves its uses: pin but never this URL.
+          pin="${base##*/}"
+          if ! grep -qE "^[[:space:]]*uses: paragon-stats/github-actions/release-policy@$pin([[:space:]]|$)" .github/workflows/commitlint.yml; then
+            echo "::error::release-policy is not pinned at $pin, the commit scripts/git/ is compared with."
+            echo "::error::Re-vendor scripts/git/ from the new release-policy commit, set this SHA to it, and update the version named in this job and in .husky/commit-msg."
+            exit 1
+          fi
           curl -fsSL --proto '=https' "$base/check-commit-message/check-commit-message.sh" -o "$RUNNER_TEMP/upstream.sh"
           curl -fsSL --proto '=https' "$base/commit-types.txt" -o "$RUNNER_TEMP/upstream-types.txt"
           drift=0
           diff -u "$RUNNER_TEMP/upstream.sh" scripts/git/check-commit-message.sh || drift=1
           diff -u "$RUNNER_TEMP/upstream-types.txt" scripts/git/commit-types.txt || drift=1
           if [ "$drift" -ne 0 ]; then
-            echo "::error::scripts/git/ has drifted from paragon-stats/github-actions@8e164c6 (v2.2.1). Never edit the vendored copy; re-vendor from the new upstream pin and bump this SHA."
+            echo "::error::scripts/git/ has drifted from paragon-stats/github-actions@7397242 (v2.4.0). Never edit the vendored copy; re-vendor from the new upstream pin and bump this SHA."
             exit 1
           fi
       # D2 applied here: pyproject.toml restates the bump mapping for the
-      # release tooling; the vendored commit-types.txt stays the source of
-      # truth, and drift between them fails this required check.
+      # release tooling; commit-types.txt stays the source of truth, and drift
+      # between them fails this required check. The action reads
+      # commit-types.txt from its own commit, so it is pinned at the same SHA
+      # as the byte-compare above, which keeps the vendored copy identical.
       - name: Verify the release bump mapping matches the fact-set
-        shell: bash
-        run: |
-          python3 - <<'PY'
-          import sys, tomllib
-
-          types = {}
-          bad = [c[0] for c in (l.split("#")[0].split() for l in open("scripts/git/commit-types.txt")) if len(c) == 1]
-          if bad:
-              print(f"::error::commit-types.txt rows missing the bump column: {', '.join(bad)}")
-              sys.exit(1)
-          for line in open("scripts/git/commit-types.txt"):
-              cols = line.split("#")[0].split()
-              if cols:
-                  types[cols[0]] = cols[1]
-
-          opts = tomllib.load(open("pyproject.toml", "rb"))["tool"]["semantic_release"]["commit_parser_options"]
-          checks = {
-              "allowed_tags": sorted(types),
-              "minor_tags": sorted(t for t, b in types.items() if b == "minor"),
-              "patch_tags": sorted(t for t, b in types.items() if b == "patch"),
-          }
-          rc = 0
-          for key, want in checks.items():
-              got = sorted(opts[key])
-              if got != want:
-                  print(f"::error::pyproject {key} drifted: {got} != commit-types.txt {want}")
-                  rc = 1
-          sys.exit(rc)
-          PY
+        uses: paragon-stats/github-actions/release-policy@73972424c7e5a80b9b842f03976232d60ac1d1b1  # v2.4.0
       - name: Validate PR commit messages
         shell: bash
         env:

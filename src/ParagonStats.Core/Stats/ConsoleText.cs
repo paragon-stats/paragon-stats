@@ -95,9 +95,9 @@ public static class ConsoleText
         private static string Map(ReadOnlySpan<char> text, bool keepLineBreaks, string ending)
         {
             char[] mapped = new char[text.Length + ending.Length];
-            for (int i = 0; i < text.Length; i++)
+            for (int charIndex = 0; charIndex < text.Length; charIndex++)
             {
-                mapped[i] = keepLineBreaks && text[i] is '\r' or '\n' ? text[i] : Printable(text[i]);
+                mapped[charIndex] = keepLineBreaks && text[charIndex] is '\r' or '\n' ? text[charIndex] : Printable(text[charIndex]);
             }
 
             ending.CopyTo(0, mapped, text.Length, ending.Length);

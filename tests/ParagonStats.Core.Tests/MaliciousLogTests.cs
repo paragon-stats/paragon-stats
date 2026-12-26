@@ -71,7 +71,7 @@ public sealed class MaliciousLogTests : IDisposable
         string path = Path.Join(_root, "chatlog 2026-09-01.txt");
         StringBuilder content = new();
         content.AppendLine("2026-09-01 12:00:00 Welcome to City of Heroes, Nova!");
-        for (int i = 0; i < 60_000; i++)
+        for (int linesWritten = 0; linesWritten < 60_000; linesWritten++)
         {
             content.AppendLine("2026-09-01 12:00:01 You gain 1 experience.");
         }
@@ -173,11 +173,11 @@ public sealed class MaliciousLogTests : IDisposable
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         StringBuilder content = new();
         content.AppendLine("2026-09-01 12:00:00 Welcome to City of Heroes, Nova!");
-        for (int i = 0; i < 500; i++)
+        for (int secretNumber = 0; secretNumber < 500; secretNumber++)
         {
-            content.AppendLine(string.Create(CultureInfo.InvariantCulture, $"2026-09-01 12:00:0{i % 10} [Tell] :Someone: SECRET-{i}"));
-            content.AppendLine(string.Create(CultureInfo.InvariantCulture, $"2026-09-01 12:00:0{i % 10}  Using global chat handle @SECRET-{i}"));
-            content.AppendLine(string.Create(CultureInfo.InvariantCulture, $"2026-09-01 12:00:0{i % 10} \tJoined channel 'SECRET-{i}'"));
+            content.AppendLine(string.Create(CultureInfo.InvariantCulture, $"2026-09-01 12:00:0{secretNumber % 10} [Tell] :Someone: SECRET-{secretNumber}"));
+            content.AppendLine(string.Create(CultureInfo.InvariantCulture, $"2026-09-01 12:00:0{secretNumber % 10}  Using global chat handle @SECRET-{secretNumber}"));
+            content.AppendLine(string.Create(CultureInfo.InvariantCulture, $"2026-09-01 12:00:0{secretNumber % 10} \tJoined channel 'SECRET-{secretNumber}'"));
         }
 
         content.AppendLine("2026-09-01 12:00:09 You gain 10 experience.");

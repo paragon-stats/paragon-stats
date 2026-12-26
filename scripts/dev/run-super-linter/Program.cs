@@ -48,16 +48,16 @@ static int Docker(bool capture, params string[] args)
             info.ArgumentList.Add(arg);
         }
 
-        using Process proc = Process.Start(info)!;
+        using Process process = Process.Start(info)!;
         if (capture)
         {
-            Task<string> error = proc.StandardError.ReadToEndAsync();
-            _ = proc.StandardOutput.ReadToEnd();
+            Task<string> error = process.StandardError.ReadToEndAsync();
+            _ = process.StandardOutput.ReadToEnd();
             _ = error.GetAwaiter().GetResult();
         }
 
-        proc.WaitForExit();
-        return proc.ExitCode;
+        process.WaitForExit();
+        return process.ExitCode;
     }
     catch (Win32Exception)
     {

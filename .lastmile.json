@@ -1,0 +1,7 @@
+{
+  "test": ["dotnet test"],
+  "artifact": [
+    "dotnet publish src/ParagonStats.Cli -c Release -r win-x64",
+    "dotnet run scripts/dev/verify-binary/Program.cs -- src/ParagonStats.Cli/bin/Release/net10.0/win-x64/publish/ParagonStats.Cli.exe"
+  ]
+}

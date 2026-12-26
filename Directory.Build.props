@@ -36,9 +36,9 @@
   </ItemGroup>
 
   <!--
-    PS0001, the in-repo minimum-identifier-length rule, loads into every other
-    project's compile (see docs/style-guides/csharp.md, #234). It excludes
-    itself, which would be circular.
+    PS0001 and PS0002, the in-repo naming rules, load into every other
+    project's compile (see docs/style-guides/csharp.md, #234, #354). The
+    analyzer project excludes itself, which would be circular.
   -->
   <ItemGroup Condition="'$(MSBuildProjectName)' != 'ParagonStats.Analyzers'">
     <ProjectReference Include="$(MSBuildThisFileDirectory)src\ParagonStats.Analyzers\ParagonStats.Analyzers.csproj"

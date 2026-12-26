@@ -36,9 +36,9 @@ static int Run(string file, string fileArgs)
 {
     try
     {
-        using Process proc = Process.Start(new ProcessStartInfo(file, fileArgs) { UseShellExecute = false })!;
-        proc.WaitForExit();
-        return proc.ExitCode;
+        using Process process = Process.Start(new ProcessStartInfo(file, fileArgs) { UseShellExecute = false })!;
+        process.WaitForExit();
+        return process.ExitCode;
     }
     catch (Win32Exception)
     {
@@ -51,14 +51,14 @@ static string Capture(string file, string fileArgs)
 {
     try
     {
-        using Process proc = Process.Start(new ProcessStartInfo(file, fileArgs)
+        using Process process = Process.Start(new ProcessStartInfo(file, fileArgs)
         {
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false,
         })!;
-        string output = proc.StandardOutput.ReadToEnd().Trim();
-        proc.WaitForExit();
+        string output = process.StandardOutput.ReadToEnd().Trim();
+        process.WaitForExit();
         return output;
     }
     catch (Win32Exception)

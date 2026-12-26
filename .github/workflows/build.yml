@@ -71,6 +71,10 @@ jobs:
             dotnet build $script.FullName
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
+      # The pull-request summary tool runs only on GitHub events, so its self-test
+      # is the one check of the summary it writes.
+      - name: Self-test the PR summary tool
+        run: dotnet run tools/pr-summary/Program.cs -- --selftest
       - run: dotnet format --verify-no-changes --severity error --no-restore
       - run: dotnet build --no-restore
       # A notice, not a gate: the collector prefers an older runtime where the

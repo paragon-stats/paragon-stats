@@ -289,9 +289,9 @@ public sealed class RobustnessTests : IDisposable
         // oldest; it now holds none, so the count is all there is to bound,
         // and it must stay true past that old capacity.
         MessageLog log = new();
-        for (int i = 0; i <= 10_000; i++)
+        for (int lineNumber = 0; lineNumber <= 10_000; lineNumber++)
         {
-            log.Add(string.Create(CultureInfo.InvariantCulture, $"line {i}"));
+            log.Add(string.Create(CultureInfo.InvariantCulture, $"line {lineNumber}"));
         }
 
         Assert.Equal(10_001, log.TotalCaptured);
