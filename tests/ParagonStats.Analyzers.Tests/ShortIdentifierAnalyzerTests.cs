@@ -37,6 +37,11 @@ public sealed class ShortIdentifierAnalyzerTests
             int Ab { get; }
         }
 
+        public interface IShortEvent
+        {
+            event System.EventHandler On;
+        }
+
         public abstract class Paired
         {
             public abstract (int ab, int cd) Pair();
@@ -180,11 +185,14 @@ public sealed class ShortIdentifierAnalyzerTests
     [InlineData("class Sample { void Run() { for (int lineIndex = 0; lineIndex < 1; lineIndex++) { } } }")]
     [InlineData("class Sample { void Run() { int iiiv = 1; } }")]
 
-    // Declarations the code gives no name: constructors, operators,
-    // conversions, accessors and their `value`, indexers, the global
-    // namespace, and an anonymous member named by its value.
-    [InlineData("class Sample { Sample() { } public static Sample operator +(Sample left, Sample right) => left; public static implicit operator int(Sample sample) => 0; int this[int index] => index; int Count { get => 0; set { } } static void Main() { } }")]
-    [InlineData("class Sample { object Run(int count) => new { count }; }")]
+    // Declarations the code gives no name of their own, one kind per case:
+    // a constructor, an operator, a conversion, accessors with their `value`,
+    // and an indexer.
+    [InlineData("class Sample { Sample() { } }")]
+    [InlineData("class Sample { public static Sample operator +(Sample left, Sample right) => left; }")]
+    [InlineData("class Sample { public static implicit operator int(Sample sample) => 0; }")]
+    [InlineData("class Sample { int Count { get => 0; set { } } }")]
+    [InlineData("class Sample { int this[int index] => index; }")]
 
     // A tuple element without a name, and generated code.
     [InlineData("class Sample { (int, int) Run() => default; }")]
@@ -239,15 +247,48 @@ public sealed class ShortIdentifierAnalyzerTests
         Assert.Equal(source.IndexOf("ab,", StringComparison.Ordinal), diagnostic.Location.SourceSpan.Start);
     }
 
-    [Fact]
-    public async Task A_partial_method_whose_definition_is_generated_is_left_alone()
+    [Theory]
+
+    // Names each rule would report, so only the exemption keeps them silent.
+    [InlineData("Ab", "ab")]
+    [InlineData("Proc", "tmp")]
+    public async Task A_partial_method_whose_definition_is_generated_is_left_alone(string method, string parameter)
     {
         // The definition fixes the names (CS8826 refuses an implementation
         // whose parameter names differ), and generated code is not analysed.
         (string Path, string Text)[] files =
         [
-            ("Partner.g.cs", "partial class Partner { partial void Gpm(int gx); }"),
-            ("Partner.cs", "partial class Partner { partial void Gpm(int gx) { } }"),
+            ("Partner.g.cs", $"partial class Partner {{ partial void {method}(int {parameter}); }}"),
+            ("Partner.cs", $"partial class Partner {{ partial void {method}(int {parameter}) {{ }} }}"),
+        ];
+
+        Assert.Empty(await AnalyzerCompilation.AnalyzeFilesAsync(files).ConfigureAwait(true));
+    }
+
+    [Theory]
+
+    // Symbols the compiler makes, one kind per case: an event field's backing
+    // field, an auto-property's backing field, a positional record's
+    // Deconstruct and other synthesized members, and a lambda's closure.
+    [InlineData("class Sample : IShortEvent { public event System.EventHandler? On; }")]
+    [InlineData("class Sample : IShortProperty { public int Ab { get; } }")]
+    [InlineData("record struct Point(int Ab) : IShortProperty;")]
+    [InlineData("class Sample { System.Func<int> Run(int count) => () => count; }")]
+    public async Task Compiler_generated_symbols_are_not_reported(string source)
+    {
+        MetadataReference library = AnalyzerCompilation.Compile(Library);
+
+        Assert.Empty(await AnalyzerCompilation.AnalyzeAsync(source, library).ConfigureAwait(true));
+    }
+
+    [Fact]
+    public async Task Known_gap_a_name_first_declared_in_generated_code_is_not_reported()
+    {
+        // Accepted limit, docs/style-guides/csharp.md "Known gaps": a symbol is reported at its first source location only.
+        (string Path, string Text)[] files =
+        [
+            ("Names.g.cs", "namespace Ab { partial class Generated { } }"),
+            ("Names.cs", "namespace Ab { class Written { } }"),
         ];
 
         Assert.Empty(await AnalyzerCompilation.AnalyzeFilesAsync(files).ConfigureAwait(true));
@@ -263,6 +304,9 @@ public sealed class ShortIdentifierAnalyzerTests
 
     // A positional record declares a parameter and a property from one name.
     [InlineData("record Point(int Ab);", "Ab")]
+
+    // An anonymous member named by its value takes the name chosen there.
+    [InlineData("class Sample { object Run(int ab) => new { ab }; }", "ab")]
 
     // A partial type is reported at its first declaration, a partial member at
     // its defining declaration.

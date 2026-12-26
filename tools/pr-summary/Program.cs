@@ -198,7 +198,20 @@ static IssueInfo FetchIssue(string repo, int number)
 {
     string title = Run("gh", "api", string.Create(CultureInfo.InvariantCulture, $"repos/{repo}/issues/{number}"), "--jq", ".title").Trim();
     string body = Run("gh", "api", string.Create(CultureInfo.InvariantCulture, $"repos/{repo}/issues/{number}"), "--jq", ".body");
-    return (number, title, Section(body, "Objective"));
+    return ParseIssue(number, title, body);
+}
+
+static IssueInfo ParseIssue(int number, string title, string body) => (number, title, Section(body, "Objective"));
+
+// A full issue-form body with acceptance checkboxes yields a summary that copies none of them.
+static bool CopiesNoCriteria()
+{
+    const string body = "### Objective\n\nParse combat damage lines.\n\n### Acceptance criteria\n\n- [ ] the parser passes\n- [x] the build passes\n";
+    string written = BuildSummary([ParseCommit("aaa1111", "feat(core): parse damage events", "Closes #21")], new() { [21] = ParseIssue(21, "Damage parsing", body) });
+    return written.Contains("Parse combat damage lines.", StringComparison.Ordinal)
+        && !written.Contains("Acceptance", StringComparison.OrdinalIgnoreCase)
+        && !written.Contains("[ ]", StringComparison.Ordinal)
+        && !written.Contains("[x]", StringComparison.OrdinalIgnoreCase);
 }
 
 // Pull a GitHub issue-form section: a heading (## or ###) whose text matches
@@ -372,11 +385,8 @@ static int SelfTest()
         + "**Other changes:**\n\n#### ⚙️ Miscellaneous\n- tidy (ccc3333)";
     List<string> missing = string.Equals(written, expected, StringComparison.Ordinal) ? [] : ["summary-shape"];
 
-    if (!HeadingsInOrder())
-    {
-        missing.Add("heading-order");
-    }
-
+    missing.AddRange(HeadingsInOrder() ? [] : ["heading-order"]);
+    missing.AddRange(CopiesNoCriteria() ? [] : ["no-criteria-copy"]);
     missing.AddRange(FirstParagraph("First line.\r\n\r\nSecond paragraph.") is "First line." ? [] : ["first-paragraph-crlf"]);
 
     string roundtrip = ReplaceMarkers($"x\n{Start}\nOLD\n{End}\ny", "NEW");
